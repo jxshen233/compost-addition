@@ -1,0 +1,3224 @@
+---
+title: "addB"
+author: "xqshen"
+date: "2025-03-16"
+output: html_document
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+unified_colors<-c("CK"="#EEC79F","aB"="#9DD0C7")
+
+colors=c("Actinobacteriota"="#709AE1","Others"="#8A9197","Firmicutes"= "#D2AF81","Bacteroidota"="#FD7446","Chloroflexi"="#46732E" ,
+  "Proteobacteria" ="#D5E4A2","Ascomycota"="#E0A649","Basidiomycota"="#666697","Mucoromycota"="#e9d1a2")
+
+
+colors_b <- c("Atopostipes" = "#FED439","Brevibacterium" = "#B9B78A", "Others" = "#D0D2D4","Corynebacterium" = "#7B95BF",
+            "Pseudogracilibacillus" = "#E2986A","Staphylococcus" = "#F77B4D","Corynebacterium" = "#EE9B66",
+            "Saccharopolyspora" = "#3D91BA","Enterococcus" = "#C46137","Lactobacillus"="#a6d751","Oceanobacillus"="#6DBB86","Wallemia"="#ed9f9b","Enteractinococcus"="#F1dfa4","Virgibacullus"="#F1DBE7")
+
+colors_f <- c("Others" = "#D0D2D4", "Chrysosporium" = "#749BDB","Cephalotrichiella" = "#FFC0CB", "Cladosporium" = "#CBAC83",
+            "Aspergillus" = "#80BA8A","Candida" = "#98C3AB", "Diutina" = "#577499","Furcasterigmium" = "#BF6359",
+            "Fusarium" ="#7B68EE","Trichomonascus" = "#64B4BB","Wallemia" = "#494572")#AcremoniumPithoascusEpicoccumAlternaria
+
+colors_b_F <- c("Staphylococcaceae" = "#FED439","Brevibacteriaceae" = "#B9B78A", "Others" = "#D0D2D4",
+            "Carnobacteriaceae" = "#E2986A","Lactobacillaceae" = "#F77B4D","Corynebacteriaceae" = "#EE9B66",
+            "Leuconostocaceae" = "#3D91BA","Bacillaceae"="#a6d751","Enterococcaceae"="#F1dfa4","Micrococcaceae" = "#C46137")
+
+```
+
+
+
+```{r}
+{library(plyr)
+  library(phyloseq)
+  library(magrittr)
+  library('stringi')
+  library(stringr)
+  library(ggplot2)
+  library(vegan)
+  library(dplyr)
+  library(DESeq2)
+  library(ape)
+  library(ggh4x)
+  library(igraph)
+  library(WGCNA)
+  library('microeco')
+  library(ggpubr)
+  library(iCAMP)
+  library(patchwork)
+  library(ggsci)
+  library(ggtern)
+  library(speedyseq)
+  library(jintao)
+  library(microbiome)
+  library('forcats')
+  library(export)
+  library(Mfuzz)
+  library(reshape2)
+  library(rstatix)
+  library(data.table)
+  library(openxlsx)
+  library(tidyr)
+  library(tibble)
+}
+
+
+```
+
+```{r load}
+# load data_compressed file/Lotus2 data
+wkdir_vector=c("D:/项目/蚕沙添菌/Visualization/lotus2_output_bio/")
+physeq<-arrange_lotus_physeq(wkdir_vector,qiime_tax_name = "taxonomy.qza")#读取该路径下的下游数据，并返回phyloseq对象 physeq。qiime_tax_name 参数表示将 OTU/ASV表中的特征注释信息从 qiime2 格式的taxonomy.qza文件中读取。
+sample_names(physeq) <- gsub("^ab", "ad", sample_names(physeq))
+sample_data(physeq)<-sample_data(openxlsx::read.xlsx("group_all.xlsx",rowNames = T))[sample_names(physeq),]
+phy_tree(physeq)<-phy_tree(qiime2R::read_qza(paste0(wkdir_vector,"rooted-tree.qza"))$data)#phy_tree 函数将其转换成 R 中的phyloseq进化树对象。
+physeq<-physeq %>% filter_tax_table(str_detect(Kingdom,"Bacteria")) %>% rarefy_physeq()##删除未识别物种，抽平物种丰度数据
+physeq_bac<-physeq ##备份
+taxa_names(physeq_bac) <- str_c("ASV", 1:ntaxa(physeq_bac))
+
+
+wkdir_vector=c("D:/项目/蚕沙添菌/Visualization/SXQ_compost_addition_fungal/")
+physeq<-arrange_lotus_physeq(wkdir_vector,qiime_tax_name = "taxonomy.qza")#读取该路径下的下游数据，并返回phyloseq对象 physeq。qiime_tax_name 参数表示将 OTU/ASV表中的特征注释信息从 qiime2 格式的taxonomy.qza文件中读取。
+sample_names(physeq) <- gsub("^ab", "ad", sample_names(physeq))
+sample_data(physeq)<-sample_data(openxlsx::read.xlsx("group_all.xlsx",rowNames = T))[sample_names(physeq),]
+phy_tree(physeq)<-phy_tree(qiime2R::read_qza(paste0(wkdir_vector,"rooted-tree.qza"))$data)#phy_tree 函数将其转换成 R 中的phyloseq进化树对象。
+physeq<-physeq %>% filter_tax_table(str_detect(Kingdom,"Fungi")) %>% rarefy_physeq()##删除未识别物种，抽平物种丰度数据
+physeq_fun<-physeq##备份
+taxa_names(physeq_fun) <- str_c("fASV", 1:ntaxa(physeq_fun))
+
+
+
+```
+
+```{r}
+rank="Family"
+physeq <- physeq_bac
+physeq<-mutate_sample_data(physeq,group=fct_relevel(group,"CK","aB"))#修改因子水平
+
+#调整physeq的整合量级
+physeq<-physeq %>% 
+  mutate_tax_table(!!sym(rank) := ifelse(is.na(!!sym(rank)), "Others", !!sym(rank))) %>% 
+  select_tax_table(!!sym(rank)) %>% speedyseq::tax_glom(taxrank = rank)  %>% 
+  change_rare_phylum_name(max_number = 11,level = rank,relative = T,in_eachgroup = NULL) %>% 
+  aggregate_taxa(level = rank)
+
+p_compo<-plot_composition(physeq,
+                 sample.sort = "group",#样本排序方式,不接受直接传向量，只能调整physeq里的对象
+                 group_by = "group", #按变量分组
+                 otu.sort="abundance")+
+                scale_fill_manual(values = colors_b_F)+ 
+  theme_test()+
+  theme(
+        axis.title.x = element_blank(),     # 隐藏横坐标标题)
+         axis.title.y = element_text(size = 12, face = "bold"), 
+        legend.title = element_text(size = 12,face = "bold",color="black"),
+        legend.text = element_text(size=10,face = "bold",color = "black"),
+        strip.text = element_blank());p_compo  #图上端的分面标签加粗
+  
+#改变others的顺序到最末尾
+p_compo$data<-p_compo$data %>% mutate(Tax=fct_relevel(Tax,"Others",after=100));p_compo
+
+
+p_compo_b <- p_compo
+p_comp_b_Genus <- p_compo
+#----fungi
+rank="Genus"
+physeq <- physeq_fun
+physeq<-mutate_sample_data(physeq,group=fct_relevel(group,"CK","aB"))#修改因子水平
+
+#调整physeq的整合量级
+physeq<-physeq %>% 
+  mutate_tax_table(!!sym(rank) := ifelse(is.na(!!sym(rank)), "Others", !!sym(rank))) %>% 
+  select_tax_table(!!sym(rank)) %>% speedyseq::tax_glom(taxrank = rank)  %>% 
+  change_rare_phylum_name(max_number = 11,level = rank,relative = T,in_eachgroup = NULL) %>% 
+  aggregate_taxa(level = rank)
+
+p_compo<-plot_composition(physeq,
+                 sample.sort = "group",#样本排序方式,不接受直接传向量，只能调整physeq里的对象
+                 group_by = "group", #按变量分组
+                 otu.sort="abundance")+
+                scale_fill_manual(values = colors_f)+ 
+  theme_test()+
+  theme(
+        axis.title.x = element_blank(),     # 隐藏横坐标标题)
+         axis.title.y = element_text(size = 12, face = "bold"), 
+        legend.title = element_text(size = 12,face = "bold",color="black"),
+        legend.text = element_text(size=10,face = "bold",color = "black"),
+        strip.text =element_blank());p_compo  #图上端的分面标签加粗
+  
+#改变others的顺序到最末尾
+p_compo$data<-p_compo$data %>% mutate(Tax=fct_relevel(Tax,"Others",after=100));p_compo
+p_compo_f <- p_compo
+
+
+```
+
+```{r 差异分析}
+##不同水平做的话，可以用这个
+rank="Genus"
+physeq <- physeq_fun
+physeq<-physeq %>% 
+  mutate_tax_table(!!sym(rank) := ifelse(is.na(!!sym(rank)), "Others", !!sym(rank))) %>% 
+  select_tax_table(!!sym(rank)) %>% speedyseq::tax_glom(taxrank = rank)  %>% 
+  # change_rare_phylum_name(max_number = 11,level = rank,relative = F,in_eachgroup = NULL) %>% 
+  # aggregate_taxa(level = rank) %>% 
+  change_physeq_otu2rank_name(rank) 
+
+# 将 phyloseq 对象转换为 DESeqDataSet
+sample_data(physeq)$group <- as.factor(sample_data(physeq)$group)
+dds <- phyloseq_to_deseq2(physeq, ~ group)
+# 运行 DESeq2 分析
+dds <- DESeq(dds)
+# 获取差异丰度结果，主要是看看显著性
+results_dds<-results(dds, c("group", "aB", "CK")) %>% as.data.frame()%>%tidyr::drop_na()
+#阈值确定：
+Pvalue = 0.05
+log2FC = 0.5
+# 确定上下调微生物
+results_dds$regulate = as.factor(ifelse(results_dds$padj < Pvalue & abs(results_dds$log2FoldChange) > log2FC,
+                             ifelse(results_dds$log2FoldChange > log2FC ,'Up','Down'),'Normal'))
+
+
+#做双向柱状图
+#数据处理
+df1<-merge_samples2(physeq,"group",fun_otu = mean) %>% otu_table() %>% data.frame()#在属水平上合并分类等级
+df1$Genus<-row.names(df1)#增加属一列，方便后面melt（）
+df1 <- df1[!grepl("unclassified|Others|norank", rownames(df1)), ] %>% #删掉没有具体命名的属
+  arrange(desc(CK)) %>% 
+  head(5)#只保留丰度前五的属，要做平均丰度的话可以自己加一列，我随便选了一组
+df1$Genus<-factor(df1$Genus,levels = rev(df1$Genus))#转换成因子，排序(因为下面画图调转坐标轴，这里排序要反着排)
+
+df1<-df1 %>%
+  pivot_longer(
+    cols = -Genus,  # 除了 Genus 之外的列都转换
+    names_to = "variable",  # 新列存储原来的列名（CK 或 aB）
+    values_to = "value")  # 新列存储原来的数值
+
+
+
+p_dds_b<-ggplot(df1,aes(x=Genus,y=value,fill=variable))+
+  geom_col(position = "dodge")+
+  coord_flip()+
+  #scale_fill_manual(values = unifed_colors)+
+  theme_bw()+
+  theme(panel.grid = element_blank(),
+        axis.text.y = element_text(face = 'italic'),
+        axis.title = element_blank()
+        )+
+  scale_fill_manual(values = unified_colors);p_dds_b
+
+#------fungi
+##不同水平做的话，可以用这个
+rank="Genus"
+physeq <- physeq_fun
+physeq<-physeq %>% select_tax_table(!!sym(rank)) %>% speedyseq::tax_glom(taxrank = rank)  %>% 
+  change_rare_phylum_name(max_number = 20,level = rank,relative = F,in_eachgroup = NULL) %>% 
+  aggregate_taxa(level = rank)
+
+# 将 phyloseq 对象转换为 DESeqDataSet
+sample_data(physeq)$group <- as.factor(sample_data(physeq)$group)
+dds <- phyloseq_to_deseq2(physeq, ~ group)
+# 运行 DESeq2 分析
+dds <- DESeq(dds)
+# 获取差异丰度结果，主要是看看显著性
+results_dds<-results(dds, c("group", "aB", "CK"),independentFiltering = FALSE) %>% as.data.frame()%>%tidyr::drop_na()
+#阈值确定：
+Pvalue = 0.05
+log2FC = 0.5
+# 确定上下调微生物
+results_dds$regulate = as.factor(ifelse(results_dds$padj < Pvalue & abs(results_dds$log2FoldChange) > log2FC,
+                             ifelse(results_dds$log2FoldChange > log2FC ,'Up','Down'),'Normal'))
+
+#做双向柱状图
+#数据处理
+df1<-merge_samples2(physeq,"group",fun_otu = mean) %>% otu_table() %>% data.frame()#在属水平上合并分类等级
+df1$Genus<-row.names(df1)#增加属一列，方便后面melt（）
+df1 <- df1[!grepl("unclassified|Others|norank", rownames(df1)), ] %>% #删掉没有具体命名的属
+  arrange(desc(CK)) %>% 
+  head(5)#只保留丰度前五的属，要做平均丰度的话可以自己加一列，我随便选了一组
+df1$Genus<-factor(df1$Genus,levels = rev(df1$Genus))#转换成因子，排序(因为下面画图调转坐标轴，这里排序要反着排)
+df1<-df1 %>%
+  pivot_longer(
+    cols = -Genus,  # 除了 Genus 之外的列都转换
+    names_to = "variable",  # 新列存储原来的列名（CK 或 aB）
+    values_to = "value")  # 新列存储原来的数值
+
+
+
+p_dds_f<-ggplot(df1,aes(x=Genus,y=value,fill=variable))+
+  geom_col(position = "dodge")+
+  coord_flip()+
+  #scale_fill_manual(values = unifed_colors)+
+  theme_bw()+
+  theme(panel.grid = element_blank(),
+        axis.text.y = element_text(face = 'italic'),
+        axis.title = element_blank()
+        )+
+  scale_fill_manual(values = unified_colors);p_dds_f
+
+#---------------曼哈顿展示结果
+#筛选physeq，
+physeq <- physeq_fun  %>% 
+  prune_taxa(taxa_sums(.)/sum(sample_sums(.))>0.0001,.) %>% 
+   prune_taxa(rowSums(otu_table(.) > 0) / nsamples(.) >= 1/2, .) %>% 
+    prune_taxa_nonzero() #筛选了TSE下的两组；选择了相对丰度>0.01%;去掉了所有组内都是0的行； 
+
+# 将 phyloseq 对象转换为 DESeqDataSet
+dds <- phyloseq_to_deseq2(physeq, ~ group)
+# 运行 DESeq2 分析
+dds <- DESeq(dds)
+# 获取差异丰度结果，主要是看看显著性
+results_AC<-results(dds, c("group", "aB", "CK")) %>% as.data.frame()%>%tidyr::drop_na()
+#阈值确定：
+Pvalue = 0.05
+log2FC = 0.5
+# 确定上下调微生物
+results_dds<-results_AC#改result_AC
+results_dds$ASV<-rownames(results_dds)
+results_dds$regulate = as.factor(ifelse(results_AC$padj < Pvalue & abs(results_AC$log2FoldChange) > log2FC,
+                             ifelse(results_AC$log2FoldChange > log2FC ,'Up','Down'),'Normal'))#改result_AC
+
+
+
+```
+
+```{r}
+p_compo_b+p_compo_f+p_dds_b+p_dds_f+plot_layout(guides = "collect")
+```
+
+```{r alpha}
+#----细菌
+physeq<-physeq_bac
+sampledata <- sample_data(physeq_bac) %>%data.frame()
+alpha<-estimate_richness(physeq, measures = c("Shannon","Chao1","Simpson")) %>% bind_cols(sampledata)
+alpha <- alpha %>% mutate(group=factor(group,levels=c("CK","aB")))
+
+##显著性计算
+stat.test.letter<-statistic_letter_singlelevel(alpha,"Shannon","group",use_adjust_p=F) %>% mutate(max=max(max));stat.test.letter
+
+##__不分面
+p_alpha_b<-ggplot(alpha, aes(x = group, y = Shannon,color=group)) +  
+  geom_boxplot(width=0.4) +#调整箱子宽度
+  #geom_jitter(aes(color=group1),width=0.2,size=1)+
+  #stat_compare_means(comparisons = my_comparisons,label = "p.signif", method = "wilcox.test") +
+  geom_text(aes(label=Letter,y=max(max)-0.4),stat.test.letter,size=5)+#把显著性标上字母
+  scale_colour_manual(values  = unified_colors)+#自定义柱子颜色
+   scale_colour_manual(values  =unified_colors )+
+  theme_bw()  +
+  theme(panel.grid = element_blank(),
+        legend.position = 'none') +
+  ylab("Shannon index") +
+  xlab(NULL)+
+  ylim(c(1.6,2.5));p_alpha_b
+
+#----真菌
+physeq<-physeq_fun
+sampledata <- sample_data(physeq_bac) %>%data.frame()
+alpha<-estimate_richness(physeq, measures = c("Shannon","Chao1","Simpson")) %>% bind_cols(sampledata)
+alpha <- alpha %>% mutate(group=factor(group,levels=c("CK","aB")))
+
+##显著性计算
+stat.test.letter<-statistic_letter_singlelevel(alpha,"Shannon","group",use_adjust_p=F) %>% mutate(max=max(max));stat.test.letter
+
+##__不分面
+p_alpha_f<-ggplot(alpha, aes(x = group, y = Shannon,color=group)) +  
+  geom_boxplot(width=0.4) +#调整箱子宽度
+  #geom_jitter(aes(color=group1),width=0.2,size=1)+
+  #stat_compare_means(comparisons = my_comparisons,label = "p.signif", method = "wilcox.test") +
+  geom_text(aes(label=Letter,y=max(max-0.2)),stat.test.letter,size=5)+#把显著性标上字母
+  scale_colour_manual(values  = unified_colors)+#自定义柱子颜色
+   scale_colour_manual(values  =unified_colors )+
+  theme_bw()  +
+  theme(panel.grid = element_blank(),
+        legend.position = 'none') +
+  ylab("Shannon index") +
+  xlab(NULL)+
+  ylim(c(1.6,2.5));p_alpha_f
+
+```
+
+```{r beta}
+#-----bacteria
+{physeq<-physeq_bac
+##计算多样性（bray），计算和提取前两个映射轴（PCoA，NMDS）,整合主成分分析结果和样品信息
+beta_diversity <- vegdist(t(otu_table(physeq)), method = "bray")
+beta_result <- phyloseq::ordinate(physeq, method = 'PCoA', distance = beta_diversity)
+beta_result<-beta_result$vectors[,c(1,2)] %>% as.data.frame()##PCoA
+beta_result<-cbind(beta_result,sample_data(physeq))#要是报错了，就是没把beta_result转换成数据框
+
+
+p_beta <- ggplot(beta_result, aes(x = Axis.1, y = Axis.2, color = group )) +
+  geom_point(size=3)+
+  theme_bw()+#使用黑白主题，简洁
+  theme(panel.grid = element_blank(),#去掉背景网格
+        axis.title = element_text(size = 12))+#设置轴标题字体大小
+  scale_colour_manual(values  = unified_colors)+#自定义颜色，unifed_colors为自定义的颜色向量
+  scale_x_continuous(expand = expand_scale(0.05))+#x轴和y轴的最大和最小值与边界留了5%的缓冲
+  scale_y_continuous(expand = expand_scale(0.05));p_beta
+#添加多边形
+border_NMDS_bray <- ddply(beta_result, 'group', function(df) df[chull(df[[1]], df[[2]]), ])
+p_beta <- p_beta +
+  geom_polygon(data = border_NMDS_bray, aes(color = group),fill=NA,alpha = 0.1,
+               show.legend = FALSE);p_beta
+##整体permanova分析
+sampledata <- meta(physeq)
+permanova <- adonis2(beta_diversity ~ group, data = sampledata)
+summary(permanova)
+}
+##加上信息，要自己调整下位置和需要的信息（x,y, Pr）
+p_beta<-p_beta+annotate('text', label = 'PERMANOVA', x = -0.1, y = 0.08, size = 3) +
+  annotate('text', label = sprintf('italic(P) < %.3f', permanova$Pr[1]), x = -0.1, y = 0.06, size = 3, parse = TRUE);p_beta
+p_beta_b <- p_beta
+
+
+
+
+
+
+#-----fungi
+{physeq<-physeq_fun
+##计算多样性（bray），计算和提取前两个映射轴（PCoA，NMDS）,整合主成分分析结果和样品信息
+beta_diversity <- vegdist(t(otu_table(physeq)), method = "bray")
+beta_result <- phyloseq::ordinate(physeq, method = 'PCoA', distance = beta_diversity)
+beta_result<-beta_result$vectors[,c(1,2)] %>% as.data.frame()##PCoA
+beta_result<-cbind(beta_result,sample_data(physeq))#要是报错了，就是没把beta_result转换成数据框
+
+
+p_beta <- ggplot(beta_result, aes(x = Axis.1, y = Axis.2, color = group )) +
+  geom_point(size=3)+
+  theme_bw()+#使用黑白主题，简洁
+  theme(panel.grid = element_blank(),#去掉背景网格
+        axis.title = element_text(size = 12))+#设置轴标题字体大小
+  scale_colour_manual(values  = unified_colors)+#自定义颜色，unifed_colors为自定义的颜色向量
+  scale_x_continuous(expand = expand_scale(0.05))+#x轴和y轴的最大和最小值与边界留了5%的缓冲
+  scale_y_continuous(expand = expand_scale(0.05));p_beta
+#添加多边形
+border_NMDS_bray <- ddply(beta_result, 'group', function(df) df[chull(df[[1]], df[[2]]), ])
+p_beta <- p_beta +
+  geom_polygon(data = border_NMDS_bray, aes(color = group),fill=NA,alpha = 0.1,
+               show.legend = FALSE)
+##整体permanova分析
+sampledata <- meta(physeq)
+permanova <- adonis2(beta_diversity ~ group, data = sampledata)
+summary(permanova)
+}
+##加上信息，要自己调整下位置和需要的信息（x,y, Pr）
+p_beta<-p_beta+annotate('text', label = 'PERMANOVA', x = -0.4, y = 0.12, size = 3) +
+  annotate('text', label = sprintf('italic(P) < %.3f', permanova$Pr[1]), x = -0.4, y = 0.1, size = 3, parse = TRUE);p_beta
+p_beta_f <- p_beta
+
+
+p_beta_b+p_beta_f
+ggsave("p_beta.pdf",width = 10,height = 4);rstudioapi::viewer("p_beta.pdf")
+
+
+
+```
+
+```{r diversity patchwork}
+p_alpha_b+p_alpha_f+p_beta_b+p_beta_f+plot_layout(guides = "collect")
+
+
+```
+
+```{r betadiversity的分解}
+library(adespatial)
+library(betapart)
+library(reshape2)
+data=read.csv("asv_table_566.csv",row.names = 1)
+data=physeq_bac %>% otu_table() %>% as.data.frame()
+data=physeq_fun %>% otu_table() %>% as.data.frame()
+
+
+out1 <- beta.div.comp(t(data), coef ='J', quant = FALSE)
+summary(out1)
+part <- out1$part
+part
+#样本对之间的相异指数
+D <- as.matrix(out1$D)
+diag(D) <- "NA" 
+D[upper.tri(D)] <- "NA"
+D1=melt(D)
+D1=subset(D1,!D1$value=="NA")
+#样本对之间的物种替换
+repl <- as.matrix(out1$repl)
+diag(repl) <- "NA" 
+repl[upper.tri(repl)] <- "NA"
+repl1=melt(repl)
+repl1=subset(repl1,!repl1$value=="NA")
+#样本对之间的丰富度差异（或嵌套性）
+nest <- as.matrix(out1$rich)
+diag(nest) <- "NA" 
+nest[upper.tri(nest)] <- "NA"
+nest1=melt(nest)
+nest1=subset(nest1,!nest1$value=="NA")
+dff=merge(D1,repl1,by=c("Var1","Var2"))
+dff=merge(dff,nest1,by=c("Var1","Var2"))
+colnames(dff)=c("site1","site2","D","repl","nest")
+dff$site=paste(dff$site1,dff$site2,sep="_")
+# install.packages("ggtern")
+library(ggtern)
+dff$D=as.numeric(dff$D)
+dff$repl=as.numeric(dff$repl)
+dff$nest=as.numeric(dff$nest)
+dff[,3:5]=round(dff[,3:5],2)
+write.csv(dff,"repl_nset.csv",row.names = F)
+dm=as.data.frame(t(data.frame(mean=colMeans(dff[,3:5]))))
+p=ggtern(data=dff,aes(1-D,repl,nest))+
+  geom_point(alpha=0.2,size=3,shape=15)+
+  stat_density_tern(
+    geom='polygon',
+    base = "ilr",
+    aes(fill=..level..,
+        alpha = ..level..))+
+  geom_point(data=dm,col="red",size=3,shape=15)+#shape改圆形方形
+  #修改核密度图的颜色
+  #scale_fill_gradient(low = "blue",high = "red")+
+  labs(x ="Similarity",y = "Repl",z = "RichDiff",
+       title = "",fill = "level")+
+  #设置透明度图例为不可见
+  guides(alpha = "none",position="bottom")+
+  #用city字段给点赋予不同的颜色
+  theme_rgbw()+
+  theme(legend.position = "bottom",
+        legend.key = element_rect(fill = NA),
+        text=element_text(size=16,  family="serif"))
+p
+p_beta_decom_bac <-p
+p_beta_decom_fun <-p 
+p_beta_decom_bac+p_beta_decom_fun
+
+ggsave(filename="三元相图_bac.pdf",width = 4,height = 4);rstudioapi::viewer("三元相图_bac.pdf")
+ggsave(filename="三元相图_fun.pdf",width = 4,height = 4);rstudioapi::viewer("三元相图_fun.pdf")
+
+
+
+
+```
+
+
+
+```{r 单个网络}
+{ps<-physeq_bac %>% 
+  subset_samples(group=="CK") %>% 
+  prune_taxa_nonzero();ps
+
+otu<-otu_table(ps) %>% as.data.frame()
+fre <- 1/5  
+otu <- otu[rowSums(otu != 0) > fre * ncol(otu), ] 
+otu %>% dim()
+tax<-tax_table(ps) %>% as.data.frame()
+g<-jintao::net_threo(t(otu),r_cutoff = 0.6,p_cutoff = 0.05,type = "spearman") #tao函数
+g<-delete_vertices(g,names(igraph::degree(g)[igraph::degree(g) == 0]))
+}
+g
+#子网络各种指数
+{list_tmp<-list()
+for(i in colnames(otu)){
+  target_nodes <- intersect(V(g)$name, rownames(otu[otu[,i] != "0", ]))
+  subg<-g %>% subgraph(target_nodes)
+  E(subg)$weight <- abs(E(subg)$weight)#必须得正的才能算路劲长度
+  list_tmp[[i]]<-jintao::network_graph_index(subg)
+}
+sub_index_aB <- do.call(rbind,list_tmp)
+  
+}
+subg_index <- rbind(sub_index_CK,sub_index_aB) %>% cbind(sampledata) %>% dplyr::rename(treat=group)
+
+{
+ E(g)$corr = E(g)$weight#为网络的边属性赋值（权重）
+  E(g)$linestyle=sign(E(g)$weight)##添加相关性正负
+  E(g)$weight = abs(E(g)$weight)#为网络的边属性赋值（权重）abs后算模块才不会错
+  tax = tax[as.character(V(g)$name), ] #为节点加上分类信息
+  V(g)$Kingdom = tax$Kingdom                            #界
+  V(g)$Phylum = tax$Phylum                              #门
+  V(g)$Class = tax$Class                                #纲
+  V(g)$Order = tax$Order                                #目
+  V(g)$Family = tax$Family                              #科
+  V(g)$Genus = tax$Genus                                #属
+  V(g)$Species = tax$Species                            #种
+  V(g)$size=igraph::degree(g)                                   #节点size
+  V(g)$modularity <- igraph::membership(cluster_fast_greedy(g))#模块化
+  #同时把网络信息也算了
+  network_parameter = data.frame( 
+  nodes_num = length(V(g)),                   #节点数
+  edges_num = length(E(g)),                   #边数
+  positive.cor_num = sum(E(g)$corr>0),        #正相关的数量
+  negative.cor_num = sum(E(g)$corr<0),        #负相关的数量
+  average_degree = mean(igraph::degree(g)),           #平均度
+  average_path_length = mean_distance(g, directed = FALSE),     #平均路径长度
+  network_diameter = diameter(g, directed = FALSE),                   #网络直径
+  network_density = edge_density(g),                                 #网络密度
+  clustering_coefficient = transitivity(g)                           #聚类系数
+ # network_modularity=modularity(g,membership(cluster_fast_greedy(g)))   ##去gephi计算方便
+)
+} 
+#g <- induced_subgraph(g, vids = V(g)[Family %in% c("Bacillaceae")])#筛选子网络
+g_bac_aB <- g
+g_bac_CK <- g
+write_graph(g,"bac_test.graphml",format = "graphml")
+write.csv(network_parameter, 'bac_aB.csv')#写出保存
+#细菌子网络
+g <- g_bac_CK
+ps<-physeq_bac %>% 
+  subset_samples(group=="CK") %>% 
+  prune_taxa_nonzero();ps
+otu<-otu_table(ps) %>% as.data.frame()
+
+{list_tmp<-list()
+for(i in colnames(otu)){
+  target_nodes <- intersect(V(g)$name, rownames(otu[otu[,i] != "0", ]))
+  subg<-g %>% subgraph(target_nodes)
+  E(subg)$weight <- abs(E(subg)$weight)#必须得正的才能算路劲长度
+  list_tmp[[i]]<-jintao::network_graph_index(subg)
+}
+sub_index_CK <- do.call(rbind,list_tmp)
+  
+}
+
+
+subg_index <- rbind(sub_conet_CK,sub_conet_aB) %>% cbind(sampledata) %>% 
+  select(-c("Postive Edge Percent","group","group1","Transitivity"))
+
+
+#载入R包；
+library(psych)
+library(ComplexHeatmap)
+library(circlize)
+#计算基因表达量之间的pearson相关性；
+ct1 <- corr.test(lihua,subg_co_index,method = "pearson")
+
+#提取pvalue值矩阵；
+p1 <- round(ct1$p,5) %>% #四舍五入，小数点后5位
+      .[, colSums(. < 0.05) > 0] #只保留显著的ASV
+
+#提取相关性系数矩阵；
+r1 <- ct1$r[,colnames(ct1$r)%in%colnames(p1)]
+
+
+#预览转置后的相关性系数矩阵和pvalue矩阵；
+r2 <- round(t(r1),3)
+p2 <- t(p1)
+
+
+ggplot(cor_lihua_net, aes( `Graph Density`,cellulose)) +
+    geom_point() +
+    geom_smooth(method = "lm", se = FALSE) +
+    theme_minimal()
+
+
+
+
+#---------真菌
+{ps<-physeq_fun %>% 
+  subset_samples(group=="aB") %>% 
+  prune_taxa_nonzero();ps
+
+otu<-otu_table(ps) %>% as.data.frame()
+fre <- 1/5  
+otu <- otu[rowSums(otu != 0) > fre * ncol(otu), ] 
+otu %>% dim()
+tax<-tax_table(ps) %>% as.data.frame()
+g<-jintao::net_threo(t(otu),r_cutoff = 0.6,p_cutoff = 0.05,type = "spearman") #tao函数
+g<-delete_vertices(g,names(igraph::degree(g)[igraph::degree(g) == 0]))
+}
+g
+{
+ E(g)$corr = E(g)$weight#为网络的边属性赋值（权重）
+  E(g)$linestyle=sign(E(g)$weight)##添加相关性正负
+  E(g)$weight = abs(E(g)$weight)#为网络的边属性赋值（权重）abs后算模块才不会错
+  tax = tax[as.character(V(g)$name), ] #为节点加上分类信息
+  V(g)$Kingdom = tax$Kingdom                            #界
+  V(g)$Phylum = tax$Phylum                              #门
+  V(g)$Class = tax$Class                                #纲
+  V(g)$Order = tax$Order                                #目
+  V(g)$Family = tax$Family                              #科
+  V(g)$Genus = tax$Genus                                #属
+  V(g)$Species = tax$Species                            #种
+  V(g)$size=igraph::degree(g)                                   #节点size
+  V(g)$modularity <- igraph::membership(cluster_fast_greedy(g))#模块化
+  #同时把网络信息也算了
+  network_parameter = data.frame( 
+  nodes_num = length(V(g)),                   #节点数
+  edges_num = length(E(g)),                   #边数
+  positive.cor_num = sum(E(g)$corr>0),        #正相关的数量
+  negative.cor_num = sum(E(g)$corr<0),        #负相关的数量
+  average_degree = mean(igraph::degree(g)),           #平均度
+  average_path_length = mean_distance(g, directed = FALSE),     #平均路径长度
+  network_diameter = diameter(g, directed = FALSE),                   #网络直径
+  network_density = edge_density(g),                                 #网络密度
+  clustering_coefficient = transitivity(g)                           #聚类系数
+ # network_modularity=modularity(g,membership(cluster_fast_greedy(g)))   ##去gephi计算方便
+)
+} 
+g_fun_aB <- g
+g_fun_CK <- g
+
+write_graph(g,"fun_CK.graphml",format = "graphml")
+write.csv(network_parameter, 'fun_CK.csv')#写出保存
+
+
+
+#单样本网络
+# target_nodes <- intersect(V(g)$name, rownames(otu[otu$adW3 != "0", ]))#筛选网络原本的节点里，单样本中有的otu
+# #"adW1" "adW2" "adW3" "adW4" "adW5" "adW6" 这一块
+# subg <- induced_subgraph(g, vids = target_nodes) %>% 
+#         delete_vertices(., degree(subg) == 0)#筛选子网络，再删掉孤立节点
+# E(subg)$weight <- abs(E(subg)$weight)#必须得正的才能算路劲长度
+# subg_index <- data.frame( average_degree = mean(igraph::degree(subg)),           #平均度
+#   average_path_length = mean_distance(subg, directed = FALSE),     #平均路径长度
+#   network_diameter = diameter(subg, directed = FALSE));subg_index                   #网络直径
+
+
+
+
+#子网络属性柱状图
+subg_index <- subg_index %>%
+    as.data.frame() %>%
+    rownames_to_column("sample") %>%
+    pivot_longer(cols = c(`Average Degree`, `Average Path Length`, `Graph Density`),
+                 names_to = "index",
+                 values_to = "value")
+subg_index <- subg_index %>% mutate(treat=factor(treat,levels=c("CK","aB")))
+stat.test.letter<-subg_index %>% group_split(index , remove = FALSE) %>% 
+  purrr::map_dfr(., ~statistic_letter_singlelevel(.x,"value","treat",use_adjust_p = F)  %>%mutate(index =.x$index [1]))#分面算显著性
+
+
+
+p_net_ind_b <- ggplot(subg_index,aes(x=treat,y=value,fill=treat))+
+  geom_boxplot()+
+  scale_fill_manual(values = unified_colors)+
+  geom_text(aes(label=Letter,y=max),stat.test.letter,size=5)+
+  facet_grid2(~index,independent = T,scales = "free")+
+  ylab("Network indexes") 
+
+
+
+
+
+g <- induced_subgraph(g_bac_aB, vids = unlist(ego(g_bac_aB, order = 1, nodes = "fa220cab013c6b06429274c500f37c9e")))
+
+plot(g)
+
+# 筛选该节点相关的边
+connected_edges <- E(g_bac_CK)[.from("fa220cab013c6b06429274c500f37c9e") | .to("fa220cab013c6b06429274c500f37c9e")]
+
+# 创建子图
+g <- subgraph.edges(g_bac_CK, connected_edges, delete.vertices = T)
+plot(g)
+
+#真菌
+# 目标节点
+target_nodes <- c("bd83418dfc52c4dffeb3d75bd9ebe3b2", "de70d4115af4fb6e0f3e55da6ccde289")
+neighbors_list <- unlist(lapply(target_nodes, function(node) ego(g_fun_CK, order = 1, nodes = node)))
+
+# 获取目标节点的邻居并创建子图
+g <- induced_subgraph(g_fun_CK, vids = unique(neighbors_list))
+
+plot(g)
+
+
+# 目标节点
+target_nodes <- c("bd83418dfc52c4dffeb3d75bd9ebe3b2", "de70d4115af4fb6e0f3e55da6ccde289")
+
+# 选出目标节点相关的边
+connected_edges <- E(g_fun_aB)[.from(target_nodes) | .to(target_nodes)]
+
+
+# 创建子图
+g <- subgraph.edges(g_fun_aB, connected_edges, delete.vertices = T)
+plot(g)
+
+
+
+```
+
+```{r functional ASV的网络平均节点度}
+fun_B <- c("ASV47","ASV59","ASV56","ASV55","ASV37","ASV36",
+  "ASV35","ASV34","ASV33","ASV30","ASV29","ASV16",
+  "ASV18","ASV14","ASV13","ASV12","ASV11","ASV10",
+  "ASV5","ASV4","ASV3","ASV2")
+fun_F <- c("fASV2","fASV31","fASV32","fASV38","fASV66","fASV68","fASV81",
+  "fASV115","fASV117","fASV119","fASV122","fASV123","fASV124",
+  "fASV125","fASV130","fASV131","fASV127","fASV128","fASV129")
+
+aB_fun_size <- g_fun_aB %>% get_v() %>% as.data.frame() %>% 
+  filter(name%in%fun_F) %>% 
+  pull(size)
+
+aB_nfun_size <- g_fun_aB %>% get_v() %>% as.data.frame() %>% 
+  filter(!name%in%fun_F) %>% 
+  pull(size)
+
+CK_fun_size <- g_fun_CK %>% get_v() %>% as.data.frame() %>% 
+  filter(name%in%fun_F) %>% 
+   pull(size)
+
+CK_nfun_size <- g_fun_CK %>% get_v() %>% as.data.frame() %>% 
+  filter(!name%in%fun_F) %>% 
+  pull(size)
+#不会合并，找不都自动补齐缺省值的，很奇怪
+
+network_size <- read.xlsx("network_size.xlsx") %>% 
+  pivot_longer(everything(), names_to = "group", values_to = "value")  %>% 
+  drop_na(value)   # 如需保留 NA 就去掉这一行
+
+#c("CK"="#EEC79F","aB"="#9DD0C7")
+
+p_bac <- ggplot(network_size, aes(x = group, y = value,fill=group)) +
+  stat_summary(fun = mean, geom = "bar", width = 0.7) +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.2) +
+  scale_fill_manual(values = c("aB_fun"="#9DD0C7","aB_nfun"="#9DD0C7","CK_fun"="#EEC79F","CK_nfun"="#EEC79F"))+
+  theme_classic() +
+  labs(x = NULL, y = "Average degree")+
+ scale_y_continuous(limits = c(0, 8), expand = c(0, 0));p_bac
+
+
+network_size <- read.xlsx("network_size_fungi.xlsx") %>% 
+  pivot_longer(everything(), names_to = "group", values_to = "value")  %>% 
+  drop_na(value)   # 如需保留 NA 就去掉这一行
+
+p_fungi <- ggplot(network_size, aes(x = group, y = value,fill=group)) +
+  stat_summary(fun = mean, geom = "bar", width = 0.7) +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.2) +
+  scale_fill_manual(values = c("aB_fun"="#9DD0C7","aB_nfun"="#9DD0C7","CK_fun"="#EEC79F","CK_nfun"="#EEC79F"))+
+  theme_classic() +
+  labs(x = NULL, y = "Average degree")+
+ scale_y_continuous(limits = c(0, 8), expand = c(0, 0));p_fungi
+
+p_bac/p_fungi
+ggsave("p_network_size.pdf",width = 9,height = 8);rstudioapi::viewer("p_network_size.pdf")
+
+
+```
+
+
+
+```{r  互作网络}
+
+otu_tmp<-otu_table(physeq)[(otu_table(physeq) %>% rownames())%in%otu_tmp,] %>% as.data.frame()
+freq <- otu_tmp%>%apply( 1, function(x) sum(x > 0)/length(x))#算频率
+otu_tmp<-otu_tmp[freq>=1/3, ] %>% t() # 仅保留出现频率大于设定阈值的OTU（1/5）
+otu_tmp_group<-taxmat[colnames(otu_tmp),] %>% as.data.frame()
+otu_tmp<-otu_tmp[,otu_tmp_group[order(otu_tmp_group$Phylum),] %>% row.names()]
+
+library(MetaNet)
+library(pcutils)
+library(igraph)
+{ps<-physeq_bac %>% 
+  subset_samples(group=="CK") %>% 
+  prune_taxa_nonzero();ps
+otu_B<-otu_table(ps) %>% as.data.frame()
+fre <- 3/5 #3/5 CK  1/5 aB
+otu_B <- otu_B[rowSums(otu_B != 0) > fre * ncol(otu_B), ] 
+tax <- tax_table(ps) %>% as.data.frame()
+otu_B_tax <- tax[rownames(otu_B)%in%rownames(tax),]
+
+ps<-physeq_fun %>% 
+  subset_samples(group=="CK") %>% 
+  prune_taxa_nonzero();ps
+otu_F<-otu_table(ps) %>% as.data.frame()
+fre <- 1/5  
+otu_F <- otu_F[rowSums(otu_F != 0) > fre * ncol(otu_F), ] 
+tax <- tax_table(ps) %>% as.data.frame()
+otu_F_tax <- tax[rownames(otu_F)%in%rownames(tax),]
+colnames(otu_F_tax) <- substr(colnames(otu_F_tax), 1, nchar(colnames(otu_F_tax)) - 1)
+}
+
+mutli_omics<-multi_net_build(list(Microbiome = t(otu_B), Metabolome = t(otu_F)))
+
+mutli_omics <- c_net_filter(mutli_omics, v_group %in% c("Microbiome", "Metabolome")) %>%
+  c_net_filter(., e_class == "inter", mode = "e")
+mutli_omics
+
+
+
+
+
+# 1. 提取所有节点属性为表格
+nodes_df <- as.data.frame(vertex_attr(mutli_omics))
+
+tax <- rbind(tax_table(physeq_bac),tax_table(physeq_fun))
+nodes_df <- merge(nodes_df,tax,by.x="name",by.y=0)
+# 添加新列 ver，根据 Kingdom 条件赋值
+nodes_df$Polygon <- dplyr::case_when(
+  nodes_df$Kingdom == "Bacteria" ~ 0,
+  nodes_df$Kingdom == "Fungi" ~ 4,
+  is.na(nodes_df$Kingdom) ~ NA_real_,
+  TRUE ~ NA_real_
+)%>% as.integer()
+
+# 3. 整张表覆盖回去：先清空节点属性，再重新赋值
+for (attr_name in names(nodes_df)) {
+  mutli_omics <- set_vertex_attr(mutli_omics, attr_name, value = nodes_df[[attr_name]])
+}
+##添加vertex_tmp，以每个顶点链接的数量为信息(给节点附上size)
+B_vertex<-get_e(mutli_omics) %>% 
+  dplyr::count(from)%>%  
+  as.data.frame() %>%
+  dplyr::rename(name=from)#不加dplyr会报错
+F_vertex<-get_e(mutli_omics) %>%
+  dplyr:: count(to)%>% 
+  as.data.frame()%>% 
+  dplyr::rename(name=to)
+vertex_tmp<-rbind(B_vertex,F_vertex)
+mutli_omics<-c_net_set(mutli_omics,vertex_tmp,
+                       vertex_size = paste0("n"))
+gephi::gephi_write_both(mutli_omics,"edge_vcontact1.csv","node_vcontact1.csv") ## for CytoScape
+
+
+mutli_omics_aB <- mutli_omics
+mutli_omics_CK <- mutli_omics
+
+
+
+#-----------子网络，没显著 不放了
+{g <- mutli_omics_CK
+ps<-physeq_bac %>% 
+  subset_samples(group=="CK") %>% 
+  prune_taxa_nonzero();ps
+otu_B<-otu_table(ps) %>% as.data.frame()
+ps<-physeq_fun %>% 
+  subset_samples(group=="CK") %>% 
+  prune_taxa_nonzero();ps
+otu_F<-otu_table(ps) %>% as.data.frame()
+}
+
+{list_tmp<-list()
+for(i in colnames(otu_B)){
+  target_nodes <- intersect(V(g)$name, c(rownames(otu_B[otu_B[,i] != 0, ]),rownames(otu_F[otu_F[,i] != 0, ])) )
+  subg<-g %>% subgraph(target_nodes) %>% delete_vertices(., degree(.) == 0)
+  E(subg)$weight <- abs(E(subg)$weight)#必须得正的才能算路劲长度
+  list_tmp[[i]]<-jintao::network_graph_index(subg)
+
+sub_conet_CK <- do.call(rbind,list_tmp)
+}
+}
+
+subg_co_index <- rbind(sub_conet_CK,sub_conet_aB) %>% cbind(sampledata) %>% dplyr::rename(treat=group)
+#t检验/默认Welch's t  推荐就用Welch（对方差相等时几乎不损失功效，对不等方差更稳）     t.test(`Graph Density` ~ treat, data = subg_co_index, var.equal = TRUE)
+
+
+
+#子网络属性柱状图
+subg_co_index <- subg_co_index %>%
+    as.data.frame() %>%
+    rownames_to_column("sample") %>%
+    pivot_longer(cols = c(`Average Degree`, `Average Path Length`, `Graph Density`),
+                 names_to = "index",
+                 values_to = "value")
+subg_co_index <- subg_co_index %>% mutate(treat=factor(treat,levels=c("CK","aB")))
+stat.test.letter<-subg_co_index %>% group_split(index , remove = FALSE) %>% 
+  purrr::map_dfr(., ~statistic_letter_singlelevel(.x,"value","treat",use_adjust_p = F)  %>%mutate(index =.x$index [1]))#分面算显著性
+
+
+
+p_conet_ind <- ggplot(subg_co_index,aes(x=treat,y=value,fill=treat))+
+  geom_boxplot()+
+  scale_fill_manual(values = unified_colors)+
+  geom_text(aes(label=Letter,y=max),stat.test.letter,size=5)+
+  facet_grid2(~index,independent = T,scales = "free")+
+  ylab("Network indexes");p_conet_ind
+
+
+#---------做网络和理化的相关
+subg_co_index <- rbind(sub_conet_CK,sub_conet_aB) %>% cbind(sampledata) %>% 
+  select(-c("Postive Edge Percent","group","group1","Transitivity"))
+
+
+#载入R包；
+library(psych)
+library(ComplexHeatmap)
+library(circlize)
+#计算基因表达量之间的pearson相关性；
+ct1 <- corr.test(lihua,subg_co_index,method = "pearson")
+
+#提取pvalue值矩阵；
+p1 <- round(ct1$p,5) %>% #四舍五入，小数点后5位
+      .[, colSums(. < 0.05) > 0] #只保留显著的ASV
+
+#提取相关性系数矩阵；
+r1 <- ct1$r[,colnames(ct1$r)%in%colnames(p1)]
+
+
+#预览转置后的相关性系数矩阵和pvalue矩阵；
+r2 <- round(t(r1),3)
+p2 <- t(p1)
+
+
+
+ggplot(cor_lihua_net, aes( `Average Degree`,C)) +
+    geom_point() +
+    geom_smooth(method = "lm", se = FALSE) +
+    theme_minimal()
+
+```
+
+```{r 理化柱状图}
+lihua <- openxlsx::read.xlsx("lihua.xlsx",rowNames = T);lihua
+
+lihua_tmp <- lihua %>% pivot_longer(cols = -group,names_to = "index",values_to = "value")
+lihua_tmp <- lihua_tmp %>% mutate(group=factor(group,levels=c("CK","aB"))) %>% 
+  mutate(index=factor(index,levels=c("C","N","CNratio","NH4N","NO3N","cellulose","FA","HA","HFratio")))
+
+stat.test.letter<-lihua_tmp %>% group_split(index , remove = FALSE) %>% 
+  purrr::map_dfr(., ~statistic_letter_singlelevel(.x,"value","group",use_adjust_p=F)  %>%mutate(index =.x$index [1]))#分面算显著性
+
+
+
+ggplot(lihua_tmp,aes(x=group,y=value,fill=group))+
+  stat_summary(fun = "mean", geom = "bar",width = 0.9) +  # 绘制平均值的柱状图
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.3
+  )+
+  scale_fill_manual(values = unified_colors)+
+    geom_text(aes(label=Letter,y=max),stat.test.letter,size=5)+#把显著性标上字母
+  facet_wrap(~index,scales = "free",nrow=3)+
+  theme_test()+
+  labs(y="ARG Numbers")+                                              # 设置主题
+  theme(
+    axis.title.x = element_blank(),
+    axis.title.y = element_text(size = 12, face = "bold"),       # 美化纵轴标题
+    axis.text.x = element_text(size = 9,face = "bold",color = "black"),  # 横轴文本大小
+    axis.text.y = element_text(size = 10,face = "bold",color = "black"),
+    legend.position = "none"
+  ) +scale_y_continuous(expand = expansion(mult = c(0.05, 0.2)))#调整上边距为1.2原来的，下边距为0.05倍
+
+
+```
+
+```{r otu_理化相关性}
+#-----细菌
+{rank="Family"
+ps<-physeq_bac;ps 
+ps<-ps %>% 
+  prune_taxa(taxa_sums(.)/sum(sample_sums(.))>0.0001,.) %>% 
+  prune_taxa_nonzero();ps
+otu_tmp <- ps %>% otu_table() %>% as.data.frame() 
+fre <- 1/2 
+otu_tmp <- otu_tmp[rowSums(otu_tmp != 0) > fre * ncol(otu_tmp), ]
+tax <- ps %>% tax_table() %>% data.frame()
+
+otu_tmp$taxa <- coalesce(tax[[rank]][match(rownames(otu_tmp), rownames(tax))], "Unknown"  # 填充的默认值
+                         )#gpt写的,改Family就行
+otu_tmp$taxa <- make.unique(as.character(otu_tmp$taxa))
+rownames(otu_tmp) <- otu_tmp$taxa
+otu_tmp <- otu_tmp[, -which(names(otu_tmp) == "taxa")] %>%t()
+
+}#每一个ASV都做相关
+
+
+rank="Family"
+ps<-physeq_bac;ps 
+ps<-ps %>% 
+  prune_taxa(taxa_sums(.)/sum(sample_sums(.))>0.0001,.) %>% 
+  prune_taxa_nonzero();ps
+otu_tmp <- ps %>% otu_table() %>% as.data.frame() 
+fre <- 1/2 
+otu_tmp <- otu_tmp[rowSums(otu_tmp != 0) > fre * ncol(otu_tmp), ]%>%t()
+tax <- ps %>% tax_table() %>% data.frame()
+lihua <- openxlsx::read.xlsx("lihua.xlsx",rowNames = T) %>% 
+  select(-group);lihua
+#每一个ASV都做相关
+#载入R包；
+library(psych)
+library(ComplexHeatmap)
+library(circlize)
+#计算基因表达量之间的pearson相关性；
+ct1 <- corr.test(lihua,otu_tmp,method = "pearson")
+
+#提取pvalue值矩阵；
+p1 <- round(ct1$p,5) %>% #四舍五入，小数点后5位
+      .[, colSums(. < 0.05) > 0] #只保留显著的ASV
+
+#提取相关性系数矩阵；
+r1 <- ct1$r[,colnames(ct1$r)%in%colnames(p1)]
+
+
+#预览转置后的相关性系数矩阵和pvalue矩阵；
+r2 <- round(t(r1),3)
+p2 <- t(p1)
+
+col_fun1 = colorRamp2(c(-0.808, 0, 0.883), c("#0f86a9", "white", "#FC8452"))
+#热图格子大小设置；
+cellwidth = 0.7
+cellheight = 0.7
+cn = dim(r2)[2]
+rn = dim(r2)[1]
+w=cellwidth*cn
+h=cellheight*rn
+
+#使用显著性星号标记进行替换；
+p2[p2>=0 & p2 < 0.001] <- "***"
+p2[p2>=0.001 & p2 < 0.01] <- "**"
+p2[p2>=0.01 & p2 < 0.05] <- "*"
+p2[p2>=0.05 & p2 <= 1] <- ""
+
+tree_order <- p_tree$data %>%
+  filter(isTip) %>%
+  distinct(label, .keep_all = TRUE) %>%
+  arrange(desc(y)) %>%
+  pull(label)
+
+# tree_data <- physeq_tree %>% 
+#     psmelt() %>% 
+#     group_by(OTU, group) %>% 
+#     summarise(mean= mean(Abundance), .groups = "drop")%>%
+#   group_by(OTU) %>%
+#   mutate(mean_percentage = mean / sum(mean)) %>%
+#   ungroup()
+
+library(ggtree)
+library(ggtreeExtra)
+physeq_tree <- prune_taxa(rownames(r2), ps)
+
+tree_data <- physeq_tree %>%
+  psmelt() %>%
+  group_by(OTU, group) %>%
+  dplyr::summarise(mean = mean(Abundance), .groups = "drop") %>%
+  mutate(mean_percentage = mean / sum(mean), .by = OTU) %>%
+  ungroup()
+tree_data <- tree_data %>% dplyr::rename(group_p = group)#z直接用physeq对象做树的话要的，现在先构建tree数据就不用了，因为tree里面没有group变量了
+
+phy<-tidytree::as.treedata(phy_tree(physeq_tree)) %>% left_join(data.frame(tax_table(physeq_tree)) %>% rownames_to_column("label"))
+p_tree <- ggtree(phy,layout="rectangular",branch.length = "none")+
+  geom_tippoint(mapping = aes(color=Family),#按照Family分组赋颜色
+                show.legend = F,
+                size=3)+#按照Family给节点颜色
+  scale_color_manual(values = colors_b_F)#+#自定义颜色
+  #geom_tiplab(size=3, color="black") +#显示节点标签
+  #geom_text2(aes(label=node),hjust=-.3,color="red")#显示所有节点的序号即 1 2 3 4这种
+  p_tree
+
+p_tree <- p_tree + ggnewscale::new_scale_fill() +
+  geom_fruit(
+    data = tree_data ,
+    mapping = aes(
+      y = OTU, 
+      x = mean_percentage,  # 使用百分比
+      fill = group_p  
+    ),
+    geom = geom_bar,
+    stat = "identity",   # 使用原始数据
+    # position = "fill",   # 百分比堆叠
+    show.legend=  F
+    ) +
+  scale_fill_manual(values = unified_colors) 
+
+
+
+#热图，添加注释分组信息
+annotation_row<-tax[rownames(r2),] %>% select(all_of(rank))#row的分组
+ha <- HeatmapAnnotation(Family=annotation_row$Family,
+                        col=list(Family=colors_b_F),
+                        which = c("row"))
+
+p_net<-Heatmap(r2,
+               name ="r", #图例名字
+               col = col_fun1,#自定义颜色映射
+        #格子大小设置；
+        width = unit(w, "cm"),#整个热图的大小
+        height = unit(h, "cm"),#整个热图的大小
+        rect_gp = gpar(col = "white", lwd = 1.5),#每个小格子边框样式
+        border_gp = gpar(col = "#0f86a9",lty = 2,lwd = 1.2),#整个热图外边框，颜色，lty2是虚线，1是实线，边框宽lwd
+        #聚类树样式设置；
+        cluster_columns = F,
+        cluster_rows = F,
+        row_order = tree_order,
+        #column_dend_height = unit(1.5, "cm"),
+        #row_dend_width = unit(1.5, "cm"),
+        #column_dend_gp = gpar(col = "#0f86a9",lwd = 1.4),
+        #row_dend_gp = gpar(col = "#0f86a9",lwd = 1.4),
+        #设置聚类gap数量和大小；
+        #row_split = 2, column_split = 2,#行和列分割
+        #row_gap = unit(2, "mm"),
+        #column_gap = unit(2, "mm"),
+        #行列标签文字样式设置；
+        row_title = NULL,column_title = NULL,
+        column_names_gp = gpar(fontsize = 11),
+        column_names_rot = 45,
+        row_names_gp = gpar(fontsize = 11),
+        row_names_side = "right",#把行的标签改到左边
+        right_annotation = ha,
+        #图例样式设置；
+        #show_heatmap_legend = F,#不展示legend
+       heatmap_legend_param = list(legend_height = unit(3, "cm"),
+                               grid_width = unit(0.4, "cm"),
+                               labels_gp = gpar(col = "gray20",
+                                                 fontsize = 11)),
+        #显示星号标记设置；
+        #vjust垂直微调星号的位置；
+        cell_fun = function(j, i, x, y, width, height, fill) {
+          grid.text(p2[i, j], x, y, vjust = 0.7,
+                 gp = gpar(fontsize = 13,col="white"))
+        });p_net
+
+
+library(grid)
+library(ComplexHeatmap)
+p_net <- grid.grabExpr(draw(p_net))
+library(cowplot)
+plot_grid(p_tree,p_net,rel_widths = c(1,2))
+
+
+
+
+
+
+
+
+
+
+{ps<-physeq_bac 
+rank="Family"
+ps<-ps %>% select_tax_table(!!sym(rank)) %>% speedyseq::tax_glom(taxrank = rank)  %>% 
+  change_rare_phylum_name(max_number = 6,level = rank,relative = F,in_eachgroup = NULL) %>% 
+  aggregate_taxa(level = rank) %>% 
+  prune_taxa(taxa_sums(.)/sum(sample_sums(.))>0.0001,.) %>% 
+  prune_taxa_nonzero()
+  
+otu_tmp <- ps %>% otu_table() %>% as.data.frame() 
+tax <- ps %>% tax_table() %>% data.frame()
+#otu_tmp$Phylum <- tax[rownames(otu_tmp)%in%rownames(tax),] %>% select(Phylum) #自己写的这样会乱
+otu_tmp$taxa <- tax[[rank]][match(rownames(otu_tmp), rownames(tax))]#gpt写的,改Family就行
+rownames(otu_tmp) <- otu_tmp$taxa
+otu_tmp <- otu_tmp[, -which(names(otu_tmp) == "taxa")] %>%t()
+
+lihua <- openxlsx::read.xlsx("lihua.xlsx",rowNames = T) %>% 
+  select(-group);lihua
+}#先合并同一Family后，再做每一个科的相关性
+
+{#载入R包；
+library(psych)
+library(ComplexHeatmap)
+library(circlize)
+#计算基因表达量之间的pearson相关性；
+ct1 <- corr.test(lihua,otu_tmp,method = "pearson")
+#提取相关性系数矩阵；
+r1 <- ct1$r
+#提取pvalue值矩阵；
+p1 <- round(ct1$p,5)#四舍五入，小数点后5位
+#预览转置后的相关性系数矩阵和pvalue矩阵；
+r2 <- round(t(r1),3)
+p2 <- t(p1)
+
+col_fun1 = colorRamp2(c(-0.808, 0, 0.883), c("#0f86a9", "white", "#FC8452"))
+#热图格子大小设置；
+cellwidth = 0.7
+cellheight = 0.7
+cn = dim(r2)[2]
+rn = dim(r2)[1]
+w=cellwidth*cn
+h=cellheight*rn
+
+#使用显著性星号标记进行替换；
+p2[p2>=0 & p2 < 0.001] <- "***"
+p2[p2>=0.001 & p2 < 0.01] <- "**"
+p2[p2>=0.01 & p2 < 0.05] <- "*"
+p2[p2>=0.05 & p2 <= 1] <- ""
+
+p_net<-Heatmap(r2,
+               name ="r", #图例名字
+               col = col_fun1,#自定义颜色映射
+        #格子大小设置；
+        width = unit(w, "cm"),#整个热图的大小
+        height = unit(h, "cm"),#整个热图的大小
+        rect_gp = gpar(col = "white", lwd = 1.5),#每个小格子边框样式
+        border_gp = gpar(col = "#0f86a9",lty = 2,lwd = 1.2),#整个热图外边框，颜色，lty2是虚线，1是实线，边框宽lwd
+        #聚类树样式设置；
+        cluster_columns = F,
+        cluster_rows = F,
+        #column_dend_height = unit(1.5, "cm"),
+        #row_dend_width = unit(1.5, "cm"),
+        #column_dend_gp = gpar(col = "#0f86a9",lwd = 1.4),
+        #row_dend_gp = gpar(col = "#0f86a9",lwd = 1.4),
+        #设置聚类gap数量和大小；
+        #row_split = 2, column_split = 2,#行和列分割
+        #row_gap = unit(2, "mm"),
+        #column_gap = unit(2, "mm"),
+        #行列标签文字样式设置；
+        row_title = NULL,column_title = NULL,
+        column_names_gp = gpar(fontsize = 11),
+        column_names_rot = 45,
+        row_names_gp = gpar(fontsize = 11),
+        row_names_side = "left",#把行的标签改到左边
+        #图例样式设置；
+        #show_heatmap_legend = F,#不展示legend
+       heatmap_legend_param = list(legend_height = unit(3, "cm"),
+                               grid_width = unit(0.4, "cm"),
+                               labels_gp = gpar(col = "gray20",
+                                                 fontsize = 11)),
+        #显示星号标记设置；
+        #vjust垂直微调星号的位置；
+        cell_fun = function(j, i, x, y, width, height, fill) {
+          grid.text(p2[i, j], x, y, vjust = 0.7,
+                 gp = gpar(fontsize = 13,col="white"))
+        });p_net
+}
+pdf("heatmap_output_bac.pdf", width = 15, height = 20)  # 增大宽度和高度
+print(p_net)
+dev.off()
+
+
+#-------真菌
+{rank="Genus"
+ps<-physeq_fun;ps 
+ps<-ps %>% 
+  prune_taxa(taxa_sums(.)/sum(sample_sums(.))>0.0001,.) %>% 
+  prune_taxa_nonzero();ps
+otu_tmp <- ps %>% otu_table() %>% as.data.frame() 
+fre <- 1/2 
+otu_tmp <- otu_tmp[rowSums(otu_tmp != 0) > fre * ncol(otu_tmp), ]%>%t()
+tax <- ps %>% tax_table() %>% data.frame()
+lihua <- openxlsx::read.xlsx("lihua.xlsx",rowNames = T) %>% 
+  select(-group);lihua
+#每一个ASV都做相关
+#载入R包；
+library(psych)
+library(ComplexHeatmap)
+library(circlize)
+#计算基因表达量之间的pearson相关性；
+ct1 <- corr.test(lihua,otu_tmp,method = "pearson")
+
+#提取pvalue值矩阵；
+p1 <- round(ct1$p,5) %>% #四舍五入，小数点后5位
+      .[, colSums(. < 0.05) > 0] #只保留显著的ASV
+
+#提取相关性系数矩阵；
+r1 <- ct1$r[,colnames(ct1$r)%in%colnames(p1)]
+
+
+#预览转置后的相关性系数矩阵和pvalue矩阵；
+r2 <- round(t(r1),3)
+p2 <- t(p1)
+
+col_fun1 = colorRamp2(c(-0.808, 0, 0.883), c("#0f86a9", "white", "#FC8452"))
+#热图格子大小设置；
+cellwidth = 0.7
+cellheight = 0.7
+cn = dim(r2)[2]
+rn = dim(r2)[1]
+w=cellwidth*cn
+h=cellheight*rn
+
+#使用显著性星号标记进行替换；
+p2[p2>=0 & p2 < 0.001] <- "***"
+p2[p2>=0.001 & p2 < 0.01] <- "**"
+p2[p2>=0.01 & p2 < 0.05] <- "*"
+p2[p2>=0.05 & p2 <= 1] <- ""
+
+
+# tree_data <- physeq_tree %>% 
+#     psmelt() %>% 
+#     group_by(OTU, group) %>% 
+#     summarise(mean= mean(Abundance), .groups = "drop")%>%
+#   group_by(OTU) %>%
+#   mutate(mean_percentage = mean / sum(mean)) %>%
+#   ungroup()
+
+
+library(ggtreeExtra)
+physeq_tree <- prune_taxa(rownames(r2), ps)
+
+tree_order <- p_tree$data %>%
+  filter(isTip) %>%
+  distinct(label, .keep_all = TRUE) %>%
+  arrange(desc(y)) %>%
+  pull(label)
+
+tree_data <- physeq_tree %>%
+  psmelt() %>%
+  group_by(OTU, group) %>%
+  dplyr::summarise(mean = mean(Abundance), .groups = "drop") %>%
+  mutate(mean_percentage = mean / sum(mean), .by = OTU) %>%
+  ungroup()
+tree_data <- tree_data %>% dplyr::rename(group_p = group)#z直接用physeq对象做树的话要的，现在先构建tree数据就不用了，因为tree里面没有group变量了
+
+phy<-as.treedata(phy_tree(physeq_tree)) %>% left_join(data.frame(tax_table(physeq_tree)) %>% rownames_to_column("label"))
+p_tree <- ggtree(phy,layout="rectangular",branch.length = "none")+
+  geom_tippoint(mapping = aes(color=Genus),#按照Family分组赋颜色
+                show.legend = F,
+                size=3)+#按照Family给节点颜色
+  scale_color_manual(values = colors_f)#+#自定义颜色
+  #geom_tiplab(size=3, color="black") +#显示节点标签
+  #geom_text2(aes(label=node),hjust=-.3,color="red")#显示所有节点的序号即 1 2 3 4这种
+  p_tree
+
+p_tree <- p_tree + ggnewscale::new_scale_fill() +
+  geom_fruit(
+    data = tree_data ,
+    mapping = aes(
+      y = OTU, 
+      x = mean_percentage,  # 使用百分比
+      fill = group_p  
+    ),
+    geom = geom_bar,
+    stat = "identity",   # 使用原始数据
+    # position = "fill",   # 百分比堆叠
+    show.legend=  F
+    ) +
+  scale_fill_manual(values = unified_colors) 
+
+
+
+#热图，添加注释分组信息
+annotation_row<-tax[rownames(r2),] %>% select(all_of(rank))#row的分组
+ha <- HeatmapAnnotation(Genus=annotation_row$Genus,
+                        col=list(Family=colors_b),
+                        which = c("row"))
+
+p_net<-Heatmap(r2,
+               name ="r", #图例名字
+               col = col_fun1,#自定义颜色映射
+        #格子大小设置；
+        width = unit(w, "cm"),#整个热图的大小
+        height = unit(h, "cm"),#整个热图的大小
+        rect_gp = gpar(col = "white", lwd = 1.5),#每个小格子边框样式
+        border_gp = gpar(col = "#0f86a9",lty = 2,lwd = 1.2),#整个热图外边框，颜色，lty2是虚线，1是实线，边框宽lwd
+        #聚类树样式设置；
+        cluster_columns = F,
+        cluster_rows = F,
+        row_order = tree_order,
+        #column_dend_height = unit(1.5, "cm"),
+        #row_dend_width = unit(1.5, "cm"),
+        #column_dend_gp = gpar(col = "#0f86a9",lwd = 1.4),
+        #row_dend_gp = gpar(col = "#0f86a9",lwd = 1.4),
+        #设置聚类gap数量和大小；
+        #row_split = 2, column_split = 2,#行和列分割
+        #row_gap = unit(2, "mm"),
+        #column_gap = unit(2, "mm"),
+        #行列标签文字样式设置；
+        row_title = NULL,column_title = NULL,
+        column_names_gp = gpar(fontsize = 11),
+        column_names_rot = 45,
+        row_names_gp = gpar(fontsize = 11),
+        row_names_side = "right",#把行的标签改到左边
+        right_annotation = ha,
+        #图例样式设置；
+        #show_heatmap_legend = F,#不展示legend
+       heatmap_legend_param = list(legend_height = unit(3, "cm"),
+                               grid_width = unit(0.4, "cm"),
+                               labels_gp = gpar(col = "gray20",
+                                                 fontsize = 11)),
+        #显示星号标记设置；
+        #vjust垂直微调星号的位置；
+        cell_fun = function(j, i, x, y, width, height, fill) {
+          grid.text(p2[i, j], x, y, vjust = 0.7,
+                 gp = gpar(fontsize = 13,col="white"))
+        });p_net
+
+
+library(grid)
+library(ComplexHeatmap)
+p_net <- grid.grabExpr(draw(p_net))
+library(cowplot)
+plot_grid(p_tree,p_net,rel_widths = c(1,2))
+
+
+
+
+
+
+}#每一个ASV都做相关
+
+
+
+
+df1 <- df1[!grepl("unclassified|Others|norank", rownames(df1)), ] %>% #删掉没有具体命名的属
+  arrange(desc(CK)) %>% 
+  head(5)#只保留丰度前五的属，要做平均丰度的话可以自己加一列，我随便选了一组
+
+
+
+
+
+
+
+
+
+{
+rank="Genus"
+ps<-physeq_fun 
+ps<-ps %>% select_tax_table(!!sym(rank)) %>% speedyseq::tax_glom(taxrank = rank)  %>% 
+  change_rare_phylum_name(max_number = 6,level = rank,relative = F,in_eachgroup = NULL) %>% #11是自行设置只保留11个属，根据自己数据来调整/relative=F是用counts数，要用相对丰度酒用T
+  aggregate_taxa(level = rank) %>% 
+  prune_taxa(taxa_sums(.)/sum(sample_sums(.))>0.0001,.) %>% #保留相对丰度>>0.0001的
+  prune_taxa_nonzero()
+  
+otu_tmp <- ps %>% otu_table() %>% as.data.frame() 
+tax <- ps %>% tax_table() %>% data.frame()
+#otu_tmp$Phylum <- tax[rownames(otu_tmp)%in%rownames(tax),] %>% select(Phylum) #自己写的这样会乱
+otu_tmp$taxa <- tax[[rank]][match(rownames(otu_tmp), rownames(tax))]
+rownames(otu_tmp) <- otu_tmp$taxa
+otu_tmp <- otu_tmp[, -which(names(otu_tmp) == "taxa")] %>%t()
+
+lihua <- openxlsx::read.xlsx("lihua.xlsx",rowNames = T) %>% 
+  select(-group);lihua
+}#先合并同一Family后，再做每一个科的相关性
+
+{#载入R包；
+library(psych)
+library(ComplexHeatmap)
+library(circlize)
+#计算基因表达量之间的pearson相关性；
+ct1 <- corr.test(lihua,otu_tmp,method = "pearson")
+#提取相关性系数矩阵；
+r1 <- ct1$r
+#提取pvalue值矩阵；
+p1 <- round(ct1$p,5);p1
+#预览转置后的相关性系数矩阵和pvalue矩阵；
+r2 <- round(t(r1),3)
+p2 <- t(p1)
+
+col_fun1 = colorRamp2(c(-0.808, 0, 0.883), c("#0f86a9", "white", "#FC8452"))
+#热图格子大小设置；
+cellwidth = 0.7
+cellheight = 0.7
+cn = dim(r2)[2]
+rn = dim(r2)[1]
+w=cellwidth*cn
+h=cellheight*rn
+
+#使用显著性星号标记进行替换；
+p2[p2>=0 & p2 < 0.001] <- "***"
+p2[p2>=0.001 & p2 < 0.01] <- "**"
+p2[p2>=0.01 & p2 < 0.05] <- "*"
+p2[p2>=0.05 & p2 <= 1] <- ""
+
+p_net<-Heatmap(r2,name ="r", col = col_fun1,
+        #格子大小设置；
+        width = unit(w, "cm"),
+        height = unit(h, "cm"),
+        rect_gp = gpar(col = "white", lwd = 1.5),
+        border_gp = gpar(col = "#0f86a9",lty = 2,lwd = 1.2),
+        #聚类树样式设置；
+        cluster_columns = F,
+        cluster_rows = F,
+        #column_dend_height = unit(1.5, "cm"),
+        #row_dend_width = unit(1.5, "cm"),
+        #column_dend_gp = gpar(col = "#0f86a9",lwd = 1.4),
+        #row_dend_gp = gpar(col = "#0f86a9",lwd = 1.4),
+        #设置聚类gap数量和大小；
+        #row_split = 2, column_split = 2,#行和列分割
+        #row_gap = unit(2, "mm"),
+        #column_gap = unit(2, "mm"),
+        #行列标签文字样式设置；
+        row_title = NULL,column_title = NULL,
+        column_names_gp = gpar(fontsize = 11),
+        column_names_rot = 45,
+        row_names_gp = gpar(fontsize = 11),
+        row_names_side = "left",#把行的标签改到左边
+        #图例样式设置；
+        #show_heatmap_legend = F,#不展示legend
+       heatmap_legend_param = list(legend_height = unit(3, "cm"),
+                               grid_width = unit(0.4, "cm"),
+                               labels_gp = gpar(col = "gray20",
+                                                 fontsize = 11)),
+        #显示星号标记设置；
+        #vjust垂直微调星号的位置；
+        cell_fun = function(j, i, x, y, width, height, fill) {
+          grid.text(p2[i, j], x, y, vjust = 0.7,
+                 gp = gpar(fontsize = 13,col="white"))
+        });p_net
+}
+pdf("heatmap_output_fun.pdf", width = 15, height = 18)  # 增大宽度和高度
+print(p_net)
+dev.off()
+
+
+
+
+
+```
+
+```{r 筛选核心微生物}
+
+#基于相关性筛选至少和一种理化具有相关性的微生物
+#原本是分别筛选不同组后的ASV再做相关，现在是用前面理化相关微生物的结果，再筛选其中跟理化相关性符合实验目的的（因为这样才是这个微生物有利于堆肥进程）#tree_data %>% filter(group_p=="aB"&mean_percentage>0.5) %>% pull(OTU) %>% intersect(r2 %>% rownames())
+
+
+correlation <- tree_data %>% filter(group_p=="aB"&mean_percentage>0.5) %>% pull(OTU) %>% intersect(r2 %>% rownames())
+#筛跟理化相关的微生物，correlation
+
+{ps<-physeq_bac 
+ps<-ps %>% subset_samples(group=="CK") %>% 
+  prune_taxa(taxa_sums(.)/sum(sample_sums(.))>0.002,.) %>% 
+  prune_taxa_nonzero();ps
+otu_tmp <- ps %>% otu_table() %>% as.data.frame() %>% rownames()
+}#筛总体丰富物种overall abundant species
+
+
+ubiquitous
+{ps<-physeq_bac %>% 
+    subset_samples(group=="CK") %>% 
+  prune_taxa_nonzero();ps
+fre <- 4/5  
+ubiquitous<-otu_table(ps) %>% as.data.frame()
+ubiquitous <- ubiquitous[rowSums(ubiquitous != 0) > fre * ncol(ubiquitous), ] %>% rownames()
+}
+#筛选关键节点keystone
+g=g_bac_aB  #g_bac_aB  g_bac_CK g_fun_CK g_fun_aB
+{library(igraph)
+# 假设你事先定义了 g <- your_igraph_object
+g <- igraph::simplify(g)
+comm <- cluster_fast_greedy(g)
+
+V(g)$module <- igraph::membership(comm)
+
+# 计算模块内的 degree 平均值和标准差
+zi_pi_df <- data.frame(
+  name = V(g)$name,
+  module = V(g)$module,
+  degree = igraph::degree(g),
+  stringsAsFactors = FALSE
+)
+
+# 计算 Zi：标准化模块内 degree
+zi_pi_df <- zi_pi_df %>%
+  group_by(module) %>%
+  mutate(Zi = ifelse(length(degree) == 1, 0, (degree - mean(degree)) / sd(degree))) %>%
+  ungroup()
+
+# 获取边列表并附带模块信息
+adj_df <- igraph::as_data_frame(g, what = "edges") %>%
+  left_join(data.frame(name = V(g)$name, from_module = V(g)$module),
+            by = c("from" = "name")) %>%
+  left_join(data.frame(name = V(g)$name, to_module = V(g)$module),
+            by = c("to" = "name"))
+
+# 计算 Pi
+mod_conn <- adj_df %>%
+  mutate(from_mod = ifelse(from_module != to_module, to_module, NA)) %>%
+  group_by(from) %>%
+  summarise(
+    Pi = n_distinct(from_mod, na.rm = TRUE) / (length(unique(c(from_module, to_module))) - 1),
+    .groups = "drop"
+  ) %>%
+  dplyr::rename(name = from)
+
+# 合并 Zi 和 Pi
+zi_pi_df <- left_join(zi_pi_df, mod_conn, by = "name") %>%
+  mutate(Pi = ifelse(is.na(Pi), 0, Pi))
+
+# 筛选 Keystone 节点
+keystone_nodes <- zi_pi_df %>%
+  filter((Zi >= 2.5 & Pi < 0.62) | (Zi < 2.5 & Pi >= 0.62)) %>%
+  pull(name)}
+
+keynode1 <- keystone_nodes #g_bac_aB网络的关键节点
+keynode2 <- keystone_nodes #g_bac_CK网络的关键节点
+
+#keynode1 <- V(g)[order(V(g)$size, decreasing = TRUE)[1:5]]$name;keynode1#g_bac_aB网络的关键节点
+#keynode2 <- V(g)[order(V(g)$size, decreasing = TRUE)[1:7]]$name;keynode2#g_bac_CK网络的关键节点
+#由于有很多节点都有相同的边的数量，所以具体数字调整一下,sort(V(g)$size, decreasing = TRUE)这个查一下
+
+cor_keynode<- intersect(keynode1, otu_tmp );cor_keynode#otu_tmp和keynode合集(overall abundant species和otu_tmp和keynode合集)
+cor_keynode<-  intersect(ubiquitous , otu_tmp );cor_keynode#otu_tmp和理化相关的微生物合集(overall abundant species和correlation)
+cor_keynode<-  intersect(ubiquitous , keynode1 );cor_keynode#otu_tmp和理化相关的微生物合集(keynode和correlation)
+cor_bac <- Reduce(intersect, list(ubiquitous , keynode1, otu_tmp));cor_bac#3个的合集keynode2；keynode1
+
+tax[rownames(tax)%in%cor_bac,]
+
+
+
+mutli_omics_aB %>% c_net_filter(name%in%cor_bac) %>% get_e() %>% View
+#筛选的时候，默认是筛选v，所以针对e的筛选得设置mode="e"
+#互作网络里筛选核心微生物
+#细菌 "ASV35" "ASV37" "ASV40"
+#真菌 "bd83418dfc52c4dffeb3d75bd9ebe3b2" "de70d4115af4fb6e0f3e55da6ccde289"
+
+
+filter_omics <- mutli_omics_aB %>% c_net_filter(from=="ASV4",mode = "e")#细菌
+filter_omics <- mutli_omics_CK %>%c_net_filter(to%in%c("bd83418dfc52c4dffeb3d75bd9ebe3b2","de70d4115af4fb6e0f3e55da6ccde289"),mode = "e")#真菌
+
+filter_omics_aB <-  mutli_omics_aB %>% c_net_filter(from%in%c("ASV11","ASV12" ,"ASV13" ,"ASV35","ASV45"),mode = "e")
+filter_omics_CK <-  mutli_omics_CK %>% c_net_filter(from%in%c("ASV11","ASV13","ASV15","ASV23"),mode = "e")#c("ASV11","ASV13","ASV15","ASV23"), #"ASV13"
+
+
+coors<-g_layout_polycircle(filter_omics_aB, group = "v_group")
+
+pdf("filter_omic_aB.pdf", width = 5, height = 5) 
+c_net_plot(filter_omics_aB,labels_num = 100,
+           coors,#布局
+           vertex.color="#9DD0C7",#自定义节点颜色
+           vertex_size_range = c(6,15),#节点大小的范围，根据v_class里面的size可get_v
+            vertex.shape=(c("circle","square")),#节点性状
+           vertex.frame.color=NA,
+           vertex.label.cex=0.8,
+             #vertex.label.family = "Arial",   # 设置字体
+              vertex.label.font = 2,           # 2 = Bold
+           edge.curved=0.1,#边的曲率
+           edge.color=c( positive="#9DD0C7",  negative="#9DD0C7"),#边的颜色
+           edge_width_range = c(1,5),#边的大小根据p，p越小width越大
+           legend_cex = 1.2,#调legend大小默认1，是倍数变化，不是具体字号
+         legend=F#调坐标轴位置，左右两列都要手动调
+           )
+dev.off()
+
+
+coors<-g_layout_polycircle(filter_omics_CK, group = "v_group")
+
+pdf("filter_omic_CK.pdf", width = 5, height = 5) 
+
+c_net_plot(filter_omics_CK,labels_num = 100,
+           coors,#布局
+           vertex.color="#EEC79F",#自定义节点颜色
+           vertex_size_range = c(6,15),#节点大小的范围，根据v_class里面的size可get_v
+            vertex.shape=(c("circle","square")),#节点性状
+           vertex.frame.color=NA,
+           vertex.label.cex=0.8,
+             #vertex.label.family = "Arial",   # 设置字体
+              vertex.label.font = 2,           # 2 = Bold
+           edge.curved=0.1,#边的曲率
+           edge.color=c( positive="#EEC79F",  negative="#EEC79F"),#边的颜色
+           edge_width_range = c(1,5),#边的大小根据p，p越小width越大
+           legend_cex = 1.2,#调legend大小默认1，是倍数变化，不是具体字号
+         legend=F#调坐标轴位置，左右两列都要手动调
+           )
+
+
+dev.off()
+
+
+
+
+#老方法，不用了，当时数字都比较小
+{
+venn <- c( 
+  "Key ASVs" = 10, 
+  "Overall abundant ASVs" = 28,
+  "Functional ASVs" = 21,
+  "Key ASVs&Overall abundant ASVs" =4, 
+  "Functional ASVs&Overall abundant ASVs" = 10, 
+  "Functional ASVs&Key ASVs" = 3,
+  "Key ASVs&Overall abundant ASVs&Functional ASVs" = 1)
+library(eulerr)
+pdf("euler_plot_ck.pdf", width = 6, height = 6) 
+plot(euler(venn), 
+     fills = c('#e7e4e4', '#e7e4e4', '#e7e4e4'),
+     edges = list(col = "white", lex = 0),
+     quantities=T)# #eecd9f
+dev.off()
+}
+#为了确保3个圈一样大，
+venn_list <- list(
+  A = c("BOTU_2", "BOTU_3", "BOTU_4"),
+  B = c("BOTU_2", "BOTU_5", "BOTU_6"),
+  C = c("BOTU_2", "FOTU_1", "FOTU_3")
+)
+
+# 绘图
+library(ggVennDiagram)
+
+
+# 绘图（指定 fill = name，使其为离散）
+ggVennDiagram(
+  x = venn_list,
+  set_color ="#e7e4e4",
+  label = "count",
+  label_alpha = 0,
+  label_size = 5,
+  label_color = "black"
+) +scale_fill_gradientn(colours = "#e7e4e4")+
+  theme_void() +
+  
+  theme(legend.position = "none")
+
+ggsave("venn_plot.pdf", width = 6, height = 6);rstudioapi::viewer("venn_plot.pdf")
+
+
+
+
+{g_bac_aB 
+g_bac_CK 
+
+library(MetaNet)
+mte_bac_aB <- c_net_update(g_bac_aB)
+mte_bac_CK<- c_net_update(g_bac_CK)
+modu <- module_detect(mte_bac_CK, method = "cluster_fast_greedy")
+modu <- zp_analyse(modu) 
+zp_plot(modu,mode=1)
+}#想用zipi筛选keystone 没找到
+
+
+
+```
+
+
+
+```{r fungild}
+physeq_fun %>% tax_table %>% as.data.frame %>% mutate(.,OTU=rownames(.),taxonomy=paste(Kingdom,Phylum, Class,Order,Family,Genus,Species,sep=";")) %>% select(OTU,taxonomy) %>% write.table("OTU_table_fun_taxonomy.tsv",sep = "\t",quote = F,row.names = F,col.names = T)
+
+
+df_funguild<-read.table("OTU_table_fun_taxonomy.guilds.txt",sep = "\t",header = T,check.names = F)
+df_funguild<-df_funguild %>% select(OTU,Guild,Trophic=`Trophic Mode`,Confidence=`Confidence Ranking`) %>% filter(Confidence%in% c("Highly Probable","Probable")) %>%  mutate(Guild = str_remove_all(Guild, "\\|"))  #,
+
+
+ps_patho <- psmelt(physeq_fun) %>% left_join(df_funguild, by = "OTU") %>% 
+    mutate(Guild_count = str_count(Guild, "-") + 1) %>%  # 计算 Guild 被拆分后的行数
+    separate_rows(Guild, sep = "-") %>%  # 拆分 Guild 列
+    mutate(Abundance = Abundance / Guild_count) %>% # 拆分分成几列，Abundance就除以几，分成几份
+    mutate(Guild = str_remove_all(Guild, "\\|")) %>% 
+  filter(Abundance!="0")%>%
+  group_by(Sample) %>% 
+  mutate(relative = Abundance / sum(Abundance)) %>%  # 计算相对丰度
+  ungroup()
+
+ps_patho <- psmelt(physeq_fun) %>% left_join(df_funguild, by = "OTU") %>% 
+    mutate(Guild_count = str_count(Trophic, "-") + 1) %>%  # 计算 Guild 被拆分后的行数
+    separate_rows(Trophic, sep = "-") %>%  # 拆分 Guild 列
+    mutate(Abundance = Abundance / Guild_count) %>% # 拆分分成几列，Abundance就除以几，分成几份
+    mutate(Trophic = str_remove_all(Trophic, "\\|")) %>% 
+  filter(Abundance!="0")%>%
+  group_by(Sample) %>% 
+  mutate(relative = Abundance / sum(Abundance)) %>%  # 计算相对丰度
+  ungroup()
+
+ggplot(ps_patho,aes(x=Sample,y=relative,fill=Trophic))+geom_col()
+
+
+ps_patho %>%
+    filter(Guild %in% c("Wood Saprotroph","Dung Saprotroph","Plant Saprotroph")) %>%  # 选择  Saprotroph
+    group_by(Sample) %>%                      # 按 Group 分组
+    summarise(Total_Relative_Abundance = sum(relative, na.rm = TRUE)) %>% pull(Total_Relative_Abundance)# 选择  Saprotroph
+
+
+
+ps_patho<-physeq_fun %>% 
+  prune_taxa(taxa_names(.)%in% df_funguild$OTU,.) ;ps_patho
+
+
+tax_table(ps_patho) <- tax_table(ps_patho) %>%
+  as("matrix") %>%
+  as.data.frame() %>%
+  rownames_to_column("OTU") %>%  # 确保 OTU 在合并时不会丢失
+  left_join(df_funguild, by = "OTU") %>%
+  column_to_rownames("OTU") %>%
+  as.matrix() %>%
+  tax_table();ps_patho
+
+rank="Guild"
+
+#调整physeq的整合量级
+physeq<-ps_patho %>% select_tax_table(!!sym(rank)) %>% speedyseq::tax_glom(taxrank = rank)  %>% 
+  change_rare_phylum_name(max_number = 5,level = rank,relative = T,in_eachgroup = NULL) %>% 
+  aggregate_taxa(level = rank)
+physeq<-mutate_sample_data(physeq,group=fct_relevel(group,"CK","aB"))#修改因子水平
+
+
+p_compo<-plot_composition(physeq,
+                 sample.sort = "group",#样本排序方式,不接受直接传向量，只能调整physeq里的对象
+                 group_by = "group", #按变量分组
+                 otu.sort="abundance",
+                 )+#柱子里面
+  #scale_fill_manual(values=colorRampPalette((pal_simpsons("springfield")(16)))(16),
+                    #limits=desired_order#按照自定义顺序，修改图例排序)+
+  theme(axis.text.x=element_text(angle = 45,hjust = 0.5),
+        axis.title.x = element_blank(),
+        #legend.position = "none"
+        )+
+          labs(fill=NULL);p_compo
+
+p_compo$data %>% filter(Tax=="Plant Pathogen-Undefined Saprotroph-|Wood Saprotroph|") %>% pull(Abundance)
+
+```
+
+```{r picrust2}
+library(readr)
+data <- read_tsv("D:/项目/蚕沙添菌/Visualization/picrust2_out/KO_metagenome_out/pred_metagenome_unstrat.tsv.gz")
+ko_otu<-read_tsv("D:/项目/蚕沙添菌/Visualization/picrust2_out/KO_predicted.tsv.gz")
+data <- as.data.frame(data)
+rownames(data) <- data[[1]]  
+data <- data[, -1]  
+colnames(data) <- gsub("^ab", "ad", colnames(data))
+
+
+physeq_kegg <- phyloseq(otu_table(data,taxa_are_rows = T),sample_data(group_all))
+group_all <- openxlsx::read.xlsx("group_all.xlsx",rowNames = T)
+physeq <- physeq_kegg
+
+# 将 phyloseq 对象转换为 DESeqDataSet
+sample_data(physeq)$group <- as.factor(sample_data(physeq)$group)
+dds <- phyloseq_to_deseq2(physeq, ~ group)
+# 运行 DESeq2 分析
+dds <- DESeq(dds)
+# 获取差异丰度结果，主要是看看显著性
+results_dds<-results(dds, c("group", "aB", "CK")) %>% as.data.frame()%>%tidyr::drop_na()
+#阈值确定：
+Pvalue = 0.05
+log2FC = 0.5
+# 确定上下调微生物
+results_dds$regulate = as.factor(ifelse(results_dds$padj < Pvalue & abs(results_dds$log2FoldChange) > log2FC,
+                             ifelse(results_dds$log2FoldChange > log2FC ,'Up','Down'),'Normal'))  
+results_dds <- results_dds %>% filter(regulate %in% c("Up", "Down"))
+kegg <- data.table:: fread("KO1-4_change.txt", header = TRUE, sep = "\t")
+kegg_result <- merge(results_dds,kegg,by.x=0,by.y="KO") 
+
+kegg_result_up <- kegg_result %>% filter(regulate=="Up")
+kegg_result_down <- kegg_result %>% filter(regulate=="Down")
+
+write.csv(kegg_result_up,"keggup.csv")
+write.csv(kegg_result_down,"keggdown.csv")
+
+
+kegg_result1<-kegg_result %>% 
+  group_by(PathwayL2) %>% 
+  dplyr::add_count(PathwayL2)
+
+kegg_result1 <- kegg_result1 %>%
+  group_by(PathwayL2) %>%
+  distinct(PathwayL2,.keep_all = TRUE)
+kegg_result1 <- subset(kegg_result1, !(PathwayL1 %in% c('Organismal Systems', 'Human Diseases')))#常规只删掉diseases 和systems
+
+
+p_kegg <- ggplot(kegg_result1, aes(x = PathwayL2, y = n,fill=PathwayL1)) +
+  geom_col()+
+  coord_flip()+
+  facet_grid2(PathwayL1~.,scales = 'free',switch = 'y',space = 'free_y')+
+  theme(
+    panel.grid = element_blank(),  # 去掉网格线
+    panel.spacing.x = unit(0, 'cm'),  # 设置x轴面板间距为0
+    panel.background = element_rect(fill = "white"),# 设置面板背景为白色
+  )+theme_classic();p_kegg
+
+ggsave("p_A_kegg.pdf",width = 9,height = 8);rstudioapi::viewer("p_A_kegg.pdf")
+#非常规流程，只要metabolism的
+kegg_result_M<-kegg_result1%>% subset(PathwayL1=="Metabolism")#常规只删掉diseases 和systems
+kegg_result_A<-kegg_result1 %>% subset(PathwayL1=="Metabolism")#常规只删掉diseases 和systems
+kegg_result_M$type<-"M"
+kegg_result_A$type<-"A"
+kegg_result_to<-rbind(kegg_result_M,kegg_result_A)
+
+p_kegg <- ggplot(kegg_result_to, aes(x = PathwayL2, y = percent,fill=type)) +
+  geom_col(position = 'dodge')+ # position="dodge"实现并排条形图
+  coord_flip()+
+  scale_fill_manual(values = c("M" = '#a6d751', "A" = '#b18c3e'))+
+  theme_classic()+
+  theme(
+
+    axis.title = element_blank()
+  );p_kegg
+ggsave("p_kegg.pdf",width = 9,height = 8);rstudioapi::viewer("p_kegg.pdf")
+
+
+
+
+```
+
+```{r_reporter score}
+devtools::install_github('Asa12138/ReporterScore',dependencies=T,force = T)
+library(ReporterScore)
+
+group_all$group <- factor(group_all$group, 
+                         levels = c("CK", "aB"))  # 手动填写其他组
+
+reporter_res <- GRSA(data, "group", group_all,
+  mode = "directed",
+  method = "wilcox.test", 
+  perm = 999,
+  feature = "ko"
+)
+
+
+
+reporter_res$reporter_s<-reporter_res$reporter_s %>% mutate(Description=str_remove(Description," [-] Carassius auratus [()]goldfish[)]"))#修改一下通路名，不带gold fish
+
+unified_colors<-c("Enriched in CK"='#EEC79F',"Enriched in aB"="#9DD0C7")
+p<-plot_report_bar(reporter_res,rs_threshold = 1.64, y_text_size = 12,show_ID = F, facet_level = T)+
+  scale_fill_manual( values=unified_colors)+
+  theme(legend.position = "none")+
+  labs(title = NULL);p
+p$data<-p$data %>% filter(!facet_level%in%c("Human Diseases","Organismal Systems","Cellular Processes","Genetic Information Processing"),!str_detect(Description,"eukaryot"));p 
+
+p/p_gggene
+ggsave("p+gggene.pdf",height = 10,width = 8);rstudioapi::viewer("p+gggene.pdf")
+
+
+
+
+
+
+
+
+
+plot_KOs_box(reporter_res, map_id = "map02060")
+
+
+
+plot_KEGG_map(reporter_res, map_id = "map02060", color_var = "Z_score",save_dir = "./")
+
+
+
+
+
+
+#p$data<-p$data %>% filter(!facet_level%in%c("Human Diseases","Organismal Systems"))# %>% filter(Group%in%c("Cluster1","Cluster2")) #没有参考基因组的时候，默认用人的
+target_ko <- get_features(map_id = "map02060", ko_stat = NULL, modulelist = NULL)
+
+reporter_res $ko_stat %>% filter(rownames(.)%in%target_ko) %>% filter(Highest=="aB") %>% row.names()
+
+
+
+
+
+##时间序列
+rsa_cm_res <- GRSA_by_cm(reported_data, "group2", reported_sample,
+  method = "pearson",
+  k_num = 3,type="caua",feature="compound",perm = 999
+)
+means<-plot_c_means(rsa_cm_res,filter_membership = 0.7)
+mulberry_means<-means
+mulberry_means<-mulberry_means+scale_color_manual(values = c( "#DC0000B2","#4DBBD5B2","gray"))
+artificial_means<-means
+artificial_means<-artificial_means+scale_color_manual(values = c(  "#DC0000B2","gray","#4DBBD5B2"))
+
+
+
+unifed_colors<-c("Cluster1"="#DC0000B2","Cluster2"="#4DBBD5B2","Cluster3"="gray")
+unifed_colors<-c("Cluster1"="#DC0000B2","Cluster2"="gray","Cluster3"="#4DBBD5B2")
+
+means_bar<-plot_report_bar(rsa_cm_res, rs_threshold = 1.64, y_text_size = 10)+
+  scale_fill_manual(values = unifed_colors);means_bar
+
+means_bar$data<-means_bar$data %>%  mutate(Description=str_remove(Description," [-] Carassius auratus [()]goldfish[)]"))#修改一下通路名，不带gold fish
+
+mulberry_meansbar<-means_bar
+artificial_meansbar<-means_bar
+
+
+report<-(mulberry_report/mulberry_means/mulberry_meansbar)|(artificial_report/artificial_means/artificial_meansbar)
+report<-(mulberry_report/mulberry_meansbar)|(artificial_report/artificial_meansbar)
+
+ggsave("report.pdf",report, height = 10,width = 20);rstudioapi::viewer("report.pdf")
+
+
+##要画多组的箱线图只能先重新算一遍
+reporter_res2 <- GRSA(reported_data, "group2", reported_sample,
+                      mode = "directed",type = "caua",feature = "compound",
+                      method = "spearman", perm = 999
+)
+plot_KOs_in_pathway(reporter_res2, map_id = "caua00230")
+
+
+```
+
+
+
+```{r cohesion}
+#cohesion
+
+#-----相关性系数的获取
+ps<-physeq_fun #改这里
+otu<-ps %>% otu_table() %>% as.data.frame()
+
+
+#方法2（推荐）
+library(WGCNA)
+{cor = corAndPvalue(t(otu),y=NULL,use = "pairwise.complete.obs", 
+                    alternative='two.sided',method='spearman')  #OTU之间的Spearman相关系数和p值
+  r = cor$cor # 获取相关系数
+  p = cor$p#获取p值
+  p = p.adjust(p, method = 'BH')  #对p值进行BH校正
+  r[p > 0.05 | abs(r) < 0.60] = NA  # 对相关性进行筛选，p值>0.001或|r|<0.60的将被去除（赋0值）
+  r<-as.data.frame(r)}
+
+#---计算内聚力
+tmp<-jintao::cohesion(t_otu = t(otu),use.custom.cors = T,custom.cors = r) %>% 
+  cbind(meta(ps)) %>% 
+  mutate(vs_cohesion=abs(Negative_Cohesion)/Positive_Cohesion) %>% 
+  mutate("Positive cohesion/Total cohesion"=Positive_Cohesion/(abs(Negative_Cohesion)+Positive_Cohesion)) 
+#显著性计算
+stat.test.letter<-tmp %>% group_split(variable , remove = FALSE) %>% 
+  purrr::map_dfr(., ~statistic_letter_singlelevel(.x,"value","phase",wilcox = T)  %>%mutate(variable =.x$variable [1]))#分面算显著性
+stat.test.letter<-statistic_letter_singlelevel(tmp,"Positive cohesion/Total cohesion","group",use_adjust_p = F) %>% mutate(max=max(max));stat.test.letter
+
+#--画图
+#tmp<-subset(tmp,variable=="Positive cohesion/Total cohesion")
+tmp<-tmp %>% mutate(group1=factor(group1,levels=c("commercial_diet","mulberry_diet","artificial_diet")))
+p_cohesion<-ggplot(tmp, aes(x = group1, y = vs_cohesion,color=group1)) +  
+  geom_boxplot(width=0.4) +#调整箱子宽度
+  #geom_jitter(aes(color=group1),width=0.2,size=1)+
+  #stat_compare_means(comparisons = my_comparisons,label = "p.signif", method = "wilcox.test") +
+  #geom_text(aes(label=Letter,y=1.1*abs(mean)),stat.test.letter,size=5)+#把显著性标上字母
+  #scale_colour_manual(values  = unifed_colors)+#自定义柱子颜色
+  scale_colour_manual(values  =unifed_colors )+
+  theme_bw()  +
+  theme(panel.grid = element_blank(),
+        legend.position = 'none') +
+  ylab("|Negative cohesion/Positive cohesion|") +
+  xlab(NULL);p_cohesion
+
+
+```
+
+```{r enzyme 筛选}
+#2026.1.21 重新做蛋白酶
+enzyme_39 <- read.delim("39_merops.xls", header = TRUE, sep = "\t")
+enzyme_86 <- read.delim("86_merops.xls", header = TRUE, sep = "\t")
+
+A39 <- enzyme_39 %>%
+  filter(
+    grepl("family|subfamily", Description, ignore.case = TRUE),
+    !grepl("non\\-peptidase", Description, ignore.case = TRUE),
+    pident >= 50
+  ) %>% 
+  mutate(
+    Family = str_extract(Description, "(?i)(subfamily|family)\\s+\\S+"),
+    Class = str_extract(Family, "(?<=\\s)."),  # 提取空格后的第一个字符
+    group = 39
+    ) 
+
+A86 <- enzyme_86 %>%
+  filter(
+    grepl("family|subfamily", Description, ignore.case = TRUE),
+    !grepl("non\\-peptidase", Description, ignore.case = TRUE),
+    pident >= 50
+  ) %>% 
+  mutate(
+    Family = str_extract(Description, "(?i)(subfamily|family)\\s+\\S+"),
+    Class = str_extract(Family, "(?<=\\s)."),  # 提取空格后的第一个字符
+    group = 86
+    ) 
+peptidase <- rbind(A39,A86) %>%     
+  group_by(group, Class) %>% # 第2步：按group和Class两列分组
+  summarise(count = n(),     # 第3步：计算每个组的行数（计数）
+            .groups = "drop")# 第4步：取消分组结构
+
+#2026.2.24 重新做蛋白酶,合并了网上下载的菌
+enzyme <- read.xlsx("D:\\项目\\蚕沙添菌\\Visualization\\下载的菌\\肽酶.xlsx", sheet = 1)
+
+enzyme_summary <- enzyme %>%
+    filter(
+        grepl("family|subfamily", Description, ignore.case = TRUE),
+        !grepl("non\\-peptidase", Description, ignore.case = TRUE),
+    ) %>% 
+    mutate(
+        Family = str_extract(Description, "(?i)(subfamily|family)\\s+\\S+"),
+        Class = str_extract(Family, "(?<=\\s)."),  # 提取空格后的第一个字符
+    ) %>% filter(Class != "I", Class != "U")
+
+plot_data <- enzyme_summary %>%#
+  filter(!is.na(Class),sample%in%c("A39","A86")) %>%  # 去除NA的Class
+  group_by(sample, Class) %>%
+  summarise(count = n(), .groups = "drop")%>%
+  arrange(count)%>%
+  mutate(Class = factor(Class, levels = c("A","C","S","M"))) %>% 
+    mutate(Class = recode(Class,
+    "A"  = "AP",
+    "C"  = "CP",
+    "S"  = "SP",
+    "M"  = "MP"
+  ))
+
+p<-ggplot(plot_data, aes(x = Class, y = count, fill = sample)) +
+  geom_col(width = 0.8, position = position_dodge(width = 0.8)) +
+    geom_text(
+    aes(label = count),
+    position = position_dodge(width = 0.8),
+    vjust = -0.3, size = 3
+  ) +
+  scale_fill_manual(values = c(A39="#E6E3E280",A86="#23181550"))+
+  scale_y_continuous(limits = c(0, 40),expand = expansion(mult = c(0, 0.08))) + 
+  theme_test()+
+   theme(
+        axis.title.x = element_blank(),     # 隐藏横坐标标题)
+         axis.title.y = element_blank(), 
+        legend.position = "none");p
+ggsave("p_peptidase.pdf",width = 4,height = 4);rstudioapi::viewer("p_peptidase.pdf")
+
+pepti_39 <-  enzyme_summary %>% filter(sample=="A39",Class=="C") %>% pull(Family) %>% unique();pepti_39
+pepti_86 <-  enzyme_summary %>% filter(sample=="A86",Class=="C") %>% pull(Family)%>% unique();pepti_86
+
+#-------画下载的菌和自己的两个菌cazy酶和merops酶的比较
+#merops
+plot_data <- enzyme_summary %>% dplyr::count(sample,name = "merops") %>% 
+  mutate(group=c("own","own","public","public","public","public"),
+         cazy=c(97,115,73,84,74,78)) %>% 
+    pivot_longer(
+    cols = c(merops, cazy),
+    names_to = "enzyme",
+    values_to = "count"
+  )
+
+ggplot(plot_data, aes(x = group, y = count, fill = group)) +
+  stat_summary(fun.data = mean_se,geom = "bar",width=0.8)+
+  stat_summary(fun.data = mean_se,geom = "errorbar",width=0.2,color="black")+
+  scale_fill_manual(values = c("grey","grey"))+
+  theme_test()+
+  facet_wrap(~enzyme,ncol = 1, scales = "free_y") +                                            # 按 Gene 分面
+  labs(x = "", y = "Value") +
+   theme(axis.title.x = element_text(size = 12, face = "bold"), 
+         axis.text.x = element_text(size = 12,face = "bold",color = "black"),
+         axis.title.y = element_text(size = 12, face = "bold"), 
+         axis.text.y = element_text(size = 10,face = "bold",color = "black"),
+        legend.position = "none",
+        legend.title = element_text(size = 12,face = "bold",color="black"),
+        legend.text = element_text(size=10,face = "bold",color = "black"),
+        strip.text = element_blank())  +
+  ylab(NULL) +
+  xlab(NULL)+
+  theme_bw()
+ggsave("p_vs_public.pdf",width = 4,height = 6);rstudioapi::viewer("p_vs_public.pdf")
+
+
+#老方法，肽酶和CAZY都做了
+{
+#蛋白酶筛选
+A86 <- read.delim("A86.commond.anno.xls", header = TRUE, sep = "\t")
+A39 <- read.delim("A39.commond.anno.xls", header = TRUE, sep = "\t")
+
+# 筛选包含 "peptidase" 的行（不区分大小写）
+peptidase_df <- A39 %>%#A39
+  filter(
+    grepl("peptidase", Merops_Description, ignore.case = TRUE) &
+    !grepl("non-peptidase", Merops_Description, ignore.case = TRUE) &
+    (grepl("family", Merops_Description, ignore.case = TRUE) |
+     grepl("subfamily", Merops_Description, ignore.case = TRUE))
+  ) %>%
+  mutate(
+    Family = str_extract(Merops_Description, "(?i)(subfamily|family)\\s+\\S+"),
+    Class = str_extract(Family, "(?<=\\s).")  # 提取空格后的第一个字符
+  )
+
+peptidase_df <-peptidase_df %>% select("Merops_Description","Family","Class","KEGG_ID")
+
+# 保存为 Excel 文件
+write.xlsx(peptidase_df, "peptidase_86.xlsx", rowNames = FALSE)
+
+# 在excel整合好后读取进来
+enzyme_86 <- read.xlsx("enzyme_86.xlsx", sheet = 1)
+enzyme_39 <- read.xlsx("enzyme_39.xlsx", sheet = 1)
+
+plot_data <- enzyme_39 %>%#enzyme_39
+  filter(!is.na(Class)) %>%  # 去除NA的Class
+  group_by(group, Class) %>%
+  summarise(count = n(), .groups = "drop")%>%
+  arrange(count)%>%
+  mutate(Class = factor(Class, levels = unique(Class))) %>% 
+    mutate(Class = recode(Class,
+    "U"   = "Unknown",
+    "AA"  = "Auxiliary Activity",
+    "PL"  = "Polysaccharide Lyases",
+    "CBM" = "Carbohydrate-Binding Modules",
+    "CE"  = "Carbohydrate Esterases",
+    "GT"  = "Glycosyl Transferases",
+    "GH"  = "Glycoside Hydrolases",
+    "S"   = "Serine Peptidases",
+    "T"   = "Threonine Peptidase",
+    "M"   = "Metallo Peptidases",
+    "A"   = "Aspartic Peptidases",
+    "C"   = "Glutamic Peptidases"
+  ))
+
+ggplot(plot_data, aes(x = Class, y = count, fill = group)) +
+    geom_col() +
+    facet_wrap(~ group, scales = "free_y") +
+    theme_minimal()+coord_flip()
+
+ggsave("p_enzyme_39.pdf",width = 8,height = 4);rstudioapi::viewer("p_enzyme_39.pdf")
+}
+
+#新方法，只做CAZY
+# 在excel整合好后读取进来
+enzyme_86 <- read.xlsx("enzyme_86.xlsx", sheet = 1)%>% filter(Class%in%c("CE","GH","PL"))
+enzyme_39 <- read.xlsx("enzyme_39.xlsx", sheet = 1)%>% filter(Class%in%c("CE","GH","PL"))
+
+plot_data <- enzyme_86 %>%#enzyme_39
+  filter(!is.na(Class)) %>%  # 去除NA的Class
+  group_by(group, Class) %>%
+  summarise(count = n(), .groups = "drop")%>%
+  arrange(count)%>%
+  mutate(Class = factor(Class, levels = unique(Class))) %>% 
+    mutate(Class = recode(Class,
+    "PL"  = "Polysaccharide Lyases",
+    "CE"  = "Carbohydrate Esterases",
+    "GH"  = "Glycoside Hydrolases",
+  ))
+
+ggplot(plot_data, aes(x = Class, y = count, fill = group)) +
+    geom_col() +
+    facet_wrap(~ group, scales = "free_y") +
+    theme_minimal()+coord_flip()
+p<-ggplot(plot_data, aes(x = Class, y = count, fill = group)) +
+  geom_col(width = 0.8)  +
+  scale_y_continuous(limits = c(0, 80)) + 
+  theme_test()+
+   theme(
+        axis.title.x = element_blank(),     # 隐藏横坐标标题)
+         axis.title.y = element_blank(), 
+        legend.position = "none");p
+
+p_cazy_39 <- p
+p_cazy_86 <- p
+
+p_cazy_39+p_cazy_86
+ggsave("p_cazy.pdf",width = 8,height = 4);rstudioapi::viewer("p_cazy.pdf")
+
+#新方法，新增氨化相关
+# 在excel整合好后读取进来
+ammoniation <- read.xlsx("anhua.xlsx", sheet = 1)
+
+plot_data <- ammoniation %>%
+  group_by(group, Type) %>%
+  summarise(count = n(), .groups = "drop")%>%
+  arrange(count)
+#分面
+ggplot(plot_data, aes(x = Type, y = count, fill = group)) +
+  geom_col(width = 0.8)  +
+  scale_y_continuous(limits = c(0, 15)) + 
+  facet_grid(.~group)+
+  theme_test()+
+   theme(
+        axis.title.x = element_blank(),     # 隐藏横坐标标题)
+         axis.title.y = element_blank(), 
+        legend.position = "none")
+ggsave("p_ammoniation.pdf",width = 4,height = 4);rstudioapi::viewer("p_ammoniation.pdf")
+
+#不分面
+ggplot(plot_data, aes(x = Type, y = count, fill = as.factor(group))) +
+  geom_col(position = position_dodge(width = 0.7), width = 0.6) +
+  geom_text(aes(label = count), 
+            position = position_dodge(width = 0.7),
+            vjust = -0.5, size = 4) +
+  labs(
+    title = "不同组别(Type)的脱氨反应类型统计",
+    x = "脱氨反应类型",
+    y = "数量",
+    fill = "组别"
+  ) +
+  theme_test() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.title = element_text(size = 12),
+    legend.position = NULL
+  )
+
+
+
+```
+
+```{r CAZY和peptidase的差异venn图}
+
+cazy_39 <- enzyme_39 %>%
+  filter(group == "CAZY",Class%in%c("GH","CE","PL") )
+cazy_39 <- cazy_39 %>%
+    filter(Class == "CE") %>%#"GH","CE","PL"
+    pull(Family) %>% 
+   unique()
+
+cazy_86 <- enzyme_86 %>%
+  filter(group == "CAZY",Class%in%c("GH","CE","PL") )
+cazy_86 <- cazy_86 %>%
+    filter(Class == "PL") %>%
+    pull(Family) %>% 
+    unique()
+
+library(ggvenn)
+
+data_list <- list(
+  Vector1 = cazy_39,
+  Vector2 = cazy_86
+)
+
+p1 <- ggvenn(data_list, fill_color = c("#E6E3E3", "#E6E3E3"), stroke_color = "white",stroke_size = 1, set_name_size = 0);p1
+p2 <- ggvenn(data_list, fill_color = c("#E6E3E3", "#E6E3E3"), stroke_color = "white",stroke_size = 1, set_name_size = 0);p2
+p3 <- ggvenn(data_list, fill_color = c("#E6E3E3", "#E6E3E3"), stroke_color = "white",stroke_size = 1, set_name_size = 0);p3
+
+p3+p2+p1
+ggsave("p_cazy_venn.pdf",width = 10,height = 6);rstudioapi::viewer("p_cazy_venn.pdf")
+
+
+
+
+
+
+
+
+
+
+
+
+
+# 提取两个数据框中 group=="CAZY" 且非NA的 cazy-activities 向量
+cazy_86 <- enzyme_86 %>%
+  filter(group == "CAZY", !is.na(`cazy-activities`)) %>%
+  pull(`cazy-activities`) %>%
+  unique()
+
+cazy_39 <- enzyme_39 %>%
+  filter(group == "CAZY", !is.na(`cazy-activities`)) %>%
+  pull(`cazy-activities`) %>%
+  unique()
+
+cazy_86 <- enzyme_86 %>%
+  filter(group == "CAZY", !is.na(`cazy-activities`)) %>%
+  pull(`Family`) %>%
+  unique()
+
+cazy_39 <- enzyme_39 %>%
+  filter(group == "CAZY", !is.na(`cazy-activities`)) %>%
+  pull(`Family`) %>%
+  unique()
+
+
+# 相同的 cazy-activities（交集）
+common_activities <- intersect(cazy_86, cazy_39)
+
+# 只在 enzyme_86 中存在的（差集）
+unique_86 <- setdiff(cazy_86, cazy_39)
+
+# 只在 enzyme_39 中存在的
+unique_39 <- setdiff(cazy_39, cazy_86)
+
+#86特有的12  39特有的6  共有的38 
+
+
+
+#-------------peptidase
+peptidase_merge <- bind_rows(
+  read.xlsx("peptidase_39.xlsx") %>% mutate(group = "39"),
+  read.xlsx("peptidase_86.xlsx") %>% mutate(group = "86")
+)
+# 清洗数据：去除 NA gene、NA KEGG_ID、KEGG_ID == "-"
+clean_df <- peptidase_merge %>%
+  filter(!is.na(gene), !is.na(KEGG_ID), KEGG_ID != "-")
+
+
+# 各组 KEGG_ID 向量
+kegg_39 <- clean_df %>% filter(group == "39") %>% pull(KEGG_ID) %>% unique()
+kegg_86 <- clean_df %>% filter(group == "86") %>% pull(KEGG_ID) %>% unique()
+
+# 特有 KEGG_ID
+only_in_39 <- setdiff(kegg_39, kegg_86)
+only_in_86 <- setdiff(kegg_86, kegg_39)
+
+common_genes <- intersect(kegg_39, kegg_86)
+length(common_genes)  # 非冗余共有 gene 数量
+
+#86特有的15  39特有的28 共有的非冗余139
+
+#venn图绘制
+
+#下面的是按数字大小代表面积，不跑
+
+library(eulerr)
+tmp_eulerr <- euler(c("39"=28,
+                      "86"=15,
+                    "39&86"=139))
+
+pdf("venn_peptidase.pdf", width = 8, height = 6)
+
+tmp_eulerr <- euler(c("39"=6,
+                      "86"=12,
+                    "39&86"=38))
+pdf("venn_CAZY.pdf", width = 8, height = 6)
+
+plot(tmp_eulerr,fills=c("#F8766D","#F8766D"),#F8766D
+     edges="black",
+     alpha=0.5,
+     quantities = list(type='counts')) 
+dev.off()  # 关闭图形设备
+
+
+#为了图片好看，强制相等三部分
+
+library(eulerr)
+tmp_eulerr <- euler(c("39"=20,
+                      "86"=20,
+                    "39&86"=20))
+
+pdf("venn_peptidase.pdf", width = 8, height = 6)
+
+tmp_eulerr <- euler(c("39"=20,
+                      "86"=20,
+                    "39&86"=20))
+pdf("venn_CAZY.pdf", width = 8, height = 6)
+
+plot(tmp_eulerr,fills=c("#00BFC4","#00BFC4"),#F8766D，#00BFC4
+     edges="black",
+     alpha=0.5,
+     quantities = list(type='counts')) 
+dev.off()  # 关闭图形设备
+
+
+
+
+```
+
+```{r 单菌产EPS的能力}
+single_bac <-  data.frame(
+  value = c(10.52, 10.09, 10.62, 8.68, 8.91, 8.98,1.93,2.13,1.77),
+  group = c("Bs_39", "Bs_39", "Bs_39", "Bl_86", "Bl_86", "Bl_86","CK","CK","CK")
+) %>% mutate(group=factor(group,levels=c("CK","Bs_39","Bl_86")))
+ggplot(single_bac,aes(x=group,y=value,fill=group))+
+    stat_summary(fun.data = mean_se, geom = "bar", width = 0.8) +
+    stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.2, color = "black")+
+    scale_fill_manual(values  =c("grey","grey","grey"))+
+    theme_bw()  +
+    theme(axis.title.x = element_text(size = 12, face = "bold"), 
+          axis.text.x = element_text(size = 12,face = "bold",color = "black"),
+          axis.title.y = element_text(size = 12, face = "bold"), 
+          axis.text.y = element_text(size = 10,face = "bold",color = "black"),
+          legend.position = "none",
+          legend.title = element_text(size = 12,face = "bold",color="black"),
+          legend.text = element_text(size=10,face = "bold",color = "black"),
+          strip.text = element_blank())  +
+    ylab("OD ratio") +
+    xlab(NULL)+
+    scale_y_continuous(limits = c(0, 12), expand = c(0, 0), breaks = seq(0, 12, by = 4))
+ggsave("p_eps_single.pdf",width = 4,height = 3);rstudioapi::viewer("p_eps_single.pdf")
+
+
+```
+
+
+```{r  堆肥中的eps定量}
+#因为我想分别指定分面的ylim，所以选择拆开画再patchwork
+
+eps_exper <- openxlsx::read.xlsx("eps_experiment.xlsx") %>% # %>% dplyr::rename("phase"="group")
+             mutate(group=factor(group,levels=c("CK","aB"))) %>% 
+             filter(test=="Protein")#改"Protein"，filter(test=="Carbohydrate")，不跑p1 其他都跑
+stat.test.letter<-statistic_letter_singlelevel(eps_exper,"value","group") %>% mutate(max=max(max)) 
+
+
+p1 <- ggplot(eps_exper,aes(x=group,y=value,fill=group))+
+  stat_summary(fun.data = mean_se, geom = "bar", width = 0.8) +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.2, color = "black")+
+  geom_text(aes(label=Letter,y=(conf)),stat.test.letter,size=5)+#把显著性标上字母，y可以调整放置的位子
+  #scale_colour_manual(values  = unifed_colors)+#自定义柱子颜色
+  scale_fill_manual(values  =unified_colors )+
+  theme_bw()  +
+   theme(axis.title.x = element_text(size = 12, face = "bold"), 
+         axis.text.x = element_text(size = 12,face = "bold",color = "black"),
+         axis.title.y = element_text(size = 12, face = "bold"), 
+         axis.text.y = element_text(size = 10,face = "bold",color = "black"),
+        legend.position = "none",
+        legend.title = element_text(size = 12,face = "bold",color="black"),
+        legend.text = element_text(size=10,face = "bold",color = "black"),
+        strip.text = element_blank())  +
+  ylab("Protein content in EPS (mg/g)") +
+  xlab(NULL)+
+  scale_y_continuous(limits = c(0, 5), expand = c(0, 0));p1
+
+
+eps_exper <- openxlsx::read.xlsx("eps_experiment.xlsx") %>% # %>% dplyr::rename("phase"="group")
+             mutate(group=factor(group,levels=c("CK","aB"))) %>% 
+             filter(test=="Carbohydrate")#改"Protein"，filter(test=="Carbohydrate")，不跑p1 其他都跑
+stat.test.letter<-statistic_letter_singlelevel(eps_exper,"value","group") %>% mutate(max=max(max)) 
+p2 <- ggplot(eps_exper,aes(x=group,y=value,fill=group))+
+  stat_summary(fun.data = mean_se, geom = "bar", width = 0.8) +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.2, color = "black")+
+  geom_text(aes(label=Letter,y=(conf)),stat.test.letter,size=5)+#把显著性标上字母，y可以调整放置的位子
+  #scale_colour_manual(values  = unifed_colors)+#自定义柱子颜色
+  scale_fill_manual(values  =unified_colors )+
+  theme_bw()  +
+   theme(axis.title.x = element_text(size = 12, face = "bold"), 
+         axis.text.x = element_text(size = 12,face = "bold",color = "black"),
+         axis.title.y = element_text(size = 12, face = "bold"), 
+         axis.text.y = element_text(size = 10,face = "bold",color = "black"),
+        legend.position = "none",
+        legend.title = element_text(size = 12,face = "bold",color="black"),
+        legend.text = element_text(size=10,face = "bold",color = "black"),
+        strip.text = element_blank())  +
+  ylab("Carbohydrate content in EPS (mg/g)") +
+  xlab(NULL)+
+  scale_y_continuous(limits = c(0, 8), expand = c(0, 0));p2
+
+p1/p2
+ggsave("p_eps_experiment.pdf",width = 3,height = 8);rstudioapi::viewer("p_eps_experiment.pdf")
+
+```
+
+```{r add_EPS 实验结果}
+add_eps <- openxlsx::read.xlsx("add_EPS.xlsx") %>% # %>% dplyr::rename("phase"="group")
+             mutate(group=factor(group,levels=c("CK","aB"))) %>% 
+             filter(test=="CNratio")#改"cellulose"，filter(test=="CNratio")，不跑p1 其他都跑
+stat.test.letter<-statistic_letter_singlelevel(add_eps,"value","group") %>% mutate(max=max(max)) 
+
+
+p1 <- ggplot(add_eps,aes(x=group,y=value,fill=group))+
+  stat_summary(fun.data = mean_se, geom = "bar", width = 0.8) +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.2, color = "black")+
+  #geom_text(aes(label=Letter,y=(conf)),stat.test.letter,size=5)+#把显著性标上字母，y可以调整放置的位子
+  #scale_colour_manual(values  = unifed_colors)+#自定义柱子颜色
+  scale_fill_manual(values  =unified_colors )+
+  theme_bw()  +
+   theme(axis.title.x = element_text(size = 12, face = "bold"), 
+         axis.text.x = element_text(size = 12,face = "bold",color = "black"),
+         axis.title.y = element_text(size = 12, face = "bold"), 
+         axis.text.y = element_text(size = 10,face = "bold",color = "black"),
+        legend.position = "none",
+        legend.title = element_text(size = 12,face = "bold",color="black"),
+        legend.text = element_text(size=10,face = "bold",color = "black"),
+        strip.text = element_blank())  +
+  ylab("C/N") +
+  xlab(NULL)+
+  scale_y_continuous(limits = c(0, 15), expand = c(0, 0));p1
+
+
+
+
+add_eps <- openxlsx::read.xlsx("add_EPS.xlsx") %>% # %>% dplyr::rename("phase"="group")
+             mutate(group=factor(group,levels=c("CK","aB"))) %>% 
+             filter(test=="cellulose")#改"cellulose"，filter(test=="CNratio")，不跑p1 其他都跑
+
+
+
+p2 <- ggplot(add_eps,aes(x=group,y=value,fill=group))+
+  stat_summary(fun.data = mean_se, geom = "bar", width = 0.8) +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.2, color = "black")+
+  #geom_text(aes(label=Letter,y=(conf)),stat.test.letter,size=5)+#把显著性标上字母，y可以调整放置的位子
+  #scale_colour_manual(values  = unifed_colors)+#自定义柱子颜色
+  scale_fill_manual(values  =unified_colors )+
+  theme_bw()  +
+   theme(axis.title.x = element_text(size = 12, face = "bold"), 
+         axis.text.x = element_text(size = 12,face = "bold",color = "black"),
+         axis.title.y = element_text(size = 12, face = "bold"), 
+         axis.text.y = element_text(size = 10,face = "bold",color = "black"),
+        legend.position = "none",
+        legend.title = element_text(size = 12,face = "bold",color="black"),
+        legend.text = element_text(size=10,face = "bold",color = "black"),
+        strip.text = element_blank())  +
+  ylab("cellulose (%)") +
+  xlab(NULL)+
+  scale_y_continuous(limits = c(0, 30), expand = c(0, 0));p2
+
+
+p1/p2
+ggsave("p_add_eps.pdf",width = 3,height = 5);rstudioapi::viewer("p_add_eps.pdf")
+```
+```{r qpcr}
+qpcr <-openxlsx::read.xlsx("qpcr.xlsx") %>% mutate(Group=factor(Group,levels=c("CK","aB")))
+
+ggplot(qpcr, aes(x = Group, y = value, fill = Group)) +
+  stat_summary(fun = mean, geom = "bar", position = "dodge", width = 0.8) +          # 柱子：显示平均值
+  stat_summary(fun.qpcr = mean_se, geom = "errorbar", width = 0.2, position = "dodge") +  # 误差线：标准误
+  scale_fill_manual(values  =unified_colors )+
+  facet_wrap(~ Gene, scales = "free_y") +                                            # 按 Gene 分面
+  labs(x = "", y = "Value") +
+  theme_bw()  +
+   theme(axis.title.x = element_text(size = 12, face = "bold"), 
+         axis.text.x = element_text(size = 12,face = "bold",color = "black"),
+         axis.title.y = element_text(size = 12, face = "bold"), 
+         axis.text.y = element_text(size = 10,face = "bold",color = "black"),
+        legend.position = "none",
+        legend.title = element_text(size = 12,face = "bold",color="black"),
+        legend.text = element_text(size=10,face = "bold",color = "black"),
+        strip.text = element_blank())  +
+  ylab(NULL) +
+  xlab(NULL)+
+  scale_y_continuous(
+  limits = c(0, NA),expand = expansion(mult = c(0, 0.28)))
+ggsave("p_add_eps_qpcr.pdf",width =8,height = 3);rstudioapi::viewer("p_add_eps_qpcr.pdf")
+
+```
+
+```{r 生态位宽度}
+
+physeq <-physeq_bac %>% 
+  subset_samples(group=="CK") %>% 
+  prune_taxa_nonzero()
+otu <- otu_table(physeq_bac)
+library(EcolUtils)
+spec_gen <- spec.gen(t(otu), niche.width.method = 'levins', perm.method = 'quasiswap', n = 1000, probs = c(0.025, 0.975))
+spec_gen %>% dplyr::count(sign)
+
+
+#这里以 Levins 生态位宽度指数为例，Shannon 生态位宽度指数可通过 method 参数修改
+niche_width <- niche.width(t(otu), method = 'levins')
+# 只保留 correlation 中的 ASV
+niche_width1 <- niche_width[ , colnames(niche_width) %in% correlation]
+
+# 删除 correlation 中的 ASV
+niche_width2 <- niche_width[ , !colnames(niche_width) %in% correlation]
+
+#真菌
+
+#想直接比较（丰度在aB中大于CK中的fASV）的平均生态位宽度是否大于（丰度在aB中小于CK中的fASV），结果相反。
+#所以不用这个代码，只筛选（理化相关的，且跟堆肥进程是正相关的fASV）的平均生态位宽度跟其他另外的。
+{otu_tmp <- physeq_fun %>% merge_samples2(.,"group",fun_otu=mean) %>% otu_table() %>% as.data.frame()
+enrich_in_aB <-otu_tmp[otu_tmp$aB > otu_tmp$CK, ]
+enrich_in_CK <-otu_tmp[otu_tmp$aB < otu_tmp$CK, ] 
+
+otu_tmp <- otu_table(physeq_fun)
+library(EcolUtils)
+spec_gen <- spec.gen(t(otu), niche.width.method = 'levins', perm.method = 'quasiswap', n = 1000, probs = c(0.025, 0.975))
+spec_gen %>% dplyr::count(sign)
+
+#这里以 Levins 生态位宽度指数为例，Shannon 生态位宽度指数可通过 method 参数修改
+niche_width <- niche.width(t(otu_tmp), method = 'levins')
+niche_width_aB <- niche_width[ , colnames(niche_width) %in% rownames(enrich_in_aB)]
+niche_width_CK <- niche_width[ , colnames(niche_width) %in% rownames(enrich_in_CK)]
+t.test(as.numeric(niche_width_aB), as.numeric(niche_width_CK))
+}
+
+
+#找理化相关微生物
+{rank="Genus"
+ps<-physeq_fun;ps 
+ps<-ps %>% 
+  prune_taxa(taxa_sums(.)/sum(sample_sums(.))>0.0001,.) %>% 
+  prune_taxa_nonzero();ps
+otu_tmp <- ps %>% otu_table() %>% as.data.frame() 
+fre <- 1/2 
+otu_tmp <- otu_tmp[rowSums(otu_tmp != 0) > fre * ncol(otu_tmp), ]%>%t()
+tax <- ps %>% phyloseq::tax_table() %>% data.frame()
+lihua <- openxlsx::read.xlsx("lihua.xlsx",rowNames = T) %>% 
+  select(-group);lihua
+#每一个ASV都做相关
+#载入R包；
+library(psych)
+library(ComplexHeatmap)
+library(circlize)
+#计算基因表达量之间的pearson相关性；
+ct1 <- corr.test(lihua,otu_tmp,method = "pearson")
+
+#提取pvalue值矩阵；
+p1 <- round(ct1$p,5) %>% #四舍五入，小数点后5位
+      .[, colSums(. < 0.05) > 0] #只保留显著的ASV
+
+#提取相关性系数矩阵；
+r1 <- ct1$r[,colnames(ct1$r)%in%colnames(p1)]
+
+
+#预览转置后的相关性系数矩阵和pvalue矩阵；
+r2 <- round(t(r1),3)
+p2 <- t(p1)
+  
+}
+#找在aB组中丰度更高的，并和理化相关微生物取并集
+{otu_tmp <- physeq_fun %>% merge_samples2(.,"group",fun_otu=mean) %>% otu_table() %>% as.data.frame()
+enrich_in_aB <-otu_tmp[otu_tmp$aB > otu_tmp$CK, ]
+enrich_in_aB <-intersect(rownames(r2), rownames(enrich_in_aB))
+}
+otu <- otu_table(physeq_fun)
+niche_width <- niche.width(t(otu), method = 'levins')
+
+niche_width_aB <- niche_width[,colnames(niche_width) %in% rownames(enrich_in_aB)]
+niche_width_CK <- niche_width[,!colnames(niche_width) %in% rownames(enrich_in_aB)]
+t.test(as.numeric(niche_width_aB), as.numeric(niche_width_CK))
+
+
+#-------
+#找理化相关微生物
+{rank="Genus"
+ps<-physeq_fun;ps #改physeq_bac 改physeq_fun
+ps<-ps %>% 
+  prune_taxa(taxa_sums(.)/sum(sample_sums(.))>0.0001,.) %>% 
+  prune_taxa_nonzero();ps
+otu_tmp <- ps %>% otu_table() %>% as.data.frame() 
+fre <- 1/2 
+otu_tmp <- otu_tmp[rowSums(otu_tmp != 0) > fre * ncol(otu_tmp), ]%>%t()
+tax <- ps %>% phyloseq::tax_table() %>% data.frame()
+lihua <- openxlsx::read.xlsx("lihua.xlsx",rowNames = T) %>% 
+  select(-group);lihua
+#每一个ASV都做相关
+#载入R包；
+library(psych)
+library(ComplexHeatmap)
+library(circlize)
+#计算基因表达量之间的pearson相关性；
+ct1 <- corr.test(lihua,otu_tmp,method = "pearson")
+
+#提取pvalue值矩阵；
+p1 <- round(ct1$p,5) %>% #四舍五入，小数点后5位
+      .[, colSums(. < 0.05) > 0] #只保留显著的ASV
+
+#提取相关性系数矩阵；
+r1 <- ct1$r[,colnames(ct1$r)%in%colnames(p1)]
+
+
+#预览转置后的相关性系数矩阵和pvalue矩阵；
+r2 <- round(t(r1),3)
+p2 <- t(p1)
+  
+}
+#找在aB组中丰度更高的，并和理化相关微生物取并集
+{otu_tmp <- physeq_fun %>% merge_samples2(.,"group",fun_otu=mean) %>% otu_table() %>% as.data.frame()
+enrich_in_aB <-otu_tmp[otu_tmp$aB > otu_tmp$CK, ]
+enrich_in_aB <-intersect(rownames(r2), rownames(enrich_in_aB))
+}
+otu <- otu_table(physeq_fun)
+niche_width <- niche.width(t(otu), method = 'levins')
+
+niche_width_aB <- niche_width[,colnames(niche_width) %in% enrich_in_aB]
+niche_width_CK <- niche_width[,!colnames(niche_width) %in% enrich_in_aB]
+t.test(as.numeric(niche_width_aB), as.numeric(niche_width_CK))
+
+
+
+# 转成长格式
+df_aB <- niche_width_aB %>%
+  pivot_longer(cols = everything(), names_to = "ASV", values_to = "value") %>%
+  mutate(group = "aB")
+df_CK <- niche_width_CK %>%
+  pivot_longer(cols = everything(), names_to = "ASV", values_to = "value") %>%
+  mutate(group = "CK")
+# 合并
+df <- bind_rows(df_aB, df_CK)
+
+
+# 画箱线图
+library(ggplot2)
+ggplot(df, aes(x = group, y = value, fill = group)) +
+  geom_boxplot(alpha = 0.4) +
+  scale_fill_manual(values  =unified_colors )+
+  labs(y = "Niche Width", x = "") +
+  theme_bw() +
+  theme(legend.position = "none")
+ggsave("niche.pdf",width = 5,height = 5);rstudioapi::viewer("niche.pdf")
+
+
+```
+
+```{r rdacca.hp}
+#主要是细菌真菌的功能微生物及非功能微生物对堆肥理化指标的解释度
+#所以用到了上面生态位宽度，筛选的enrich_in_aB，其实上面的要跑两遍 把enrich_in_aB赋给
+B_taxa <- enrich_in_aB
+F_taxa <- enrich_in_aB
+
+otu_function_B <- physeq_bac %>% otu_table() %>% as.data.frame() %>% filter(rownames(.)%in%B_taxa)%>% colSums() %>% as.data.frame() 
+colnames(otu_function_B) <- "B_function"
+
+otu_non_function_B <- physeq_bac %>% otu_table() %>% as.data.frame() %>% filter(!rownames(.)%in%B_taxa)%>% colSums() %>% as.data.frame() 
+colnames(otu_non_function_B) <- "B_non_function"
+
+otu_function_F <- physeq_fun %>% otu_table() %>% as.data.frame() %>% filter(rownames(.)%in%F_taxa)%>% colSums() %>% as.data.frame()
+colnames(otu_function_F) <- "F_function"
+
+otu_non_function_F <- physeq_fun %>% otu_table() %>% as.data.frame() %>% filter(!rownames(.)%in%F_taxa)%>% colSums() %>% as.data.frame() 
+colnames(otu_non_function_F) <- "F_non_function"
+
+otu_merge <- cbind(otu_function_B,otu_non_function_B,otu_function_F,otu_non_function_F)#四个值，接下来求这四个值的解释度
+otu_merge <- physeq_bac %>% otu_table()%>% t() %>% as.data.frame() 
+
+
+lihua_rda <- lihua%>% select(!c(pH,radicle_length))
+
+mod <- rdacca.hp(lihua_rda,otu_merge,method = "CCA",var.part = T,type = "adjR2")
+mod$Hier.part %>% as.data.frame()%>% arrange(desc(Individual))
+#--------堆叠柱状图
+sums <- otu_merge %>% colSums()
+# 转成长格式
+df <- enframe(sums, name = "Group", value = "Count") %>%
+  separate(Group, into = c("Type", "Function"), sep = "_") %>%
+  group_by(Type) %>%
+  mutate(Percent = Count / sum(Count) * 100)
+
+# 画百分比堆叠柱状图
+p_compo_1 <- ggplot(df, aes(x = Type, y = Percent, fill = Function)) +
+  geom_bar(stat = "identity", position = "stack") +
+  labs(x = "", y = "Percentage (%)") +
+  scale_fill_manual(values = c("function" = "#E0E0E0", 
+                               "non"      = "#505050")) +
+  theme_test()+
+  theme( axis.title.x =element_blank(),
+    axis.title.y = element_text(size = 12, face = "bold"),       # 美化纵轴标题
+    axis.text.x = element_text(size = 10,face = "bold",color = "black"),  # 横轴文本大小
+    axis.text.y = element_text(size = 10,face = "bold",color = "black")
+   )
+
+  
+#改变others的顺序到最末尾
+p_compo_1$data<-p_compo_1$data %>% mutate(Function =fct_relevel(Function,"function",after=100));p_compo_1
+
+#----------------------
+
+ps1 <- prune_taxa(B_taxa, physeq_bac)
+ps2 <-prune_taxa(!(taxa_names(physeq_bac) %in% B_taxa), physeq_bac)
+ps3 <-prune_taxa(F_taxa, physeq_fun)
+ps4 <-prune_taxa(!(taxa_names(physeq_fun) %in% F_taxa), physeq_fun)
+
+beta_fun_1 <-  vegdist(t(otu_table(ps2)), method = "bray")
+beta_fun_1 <- phyloseq::ordinate(physeq, method = 'PCoA', distance = beta_fun_1)
+beta_fun_1 <- beta_fun_1$vectors %>% as.data.frame()
+
+
+# 定义函数，自动修改列名
+get_beta_fun <- function(ps_obj, label) {
+  dist_mat <- vegdist(t(otu_table(ps_obj)), method = "bray")
+  ord_res  <- ordinate(ps_obj, method = "PCoA", distance = dist_mat)
+  df <- as.data.frame(ord_res$vectors)
+  
+  # 修改列名：Axis.1 → Axis1.1, Axis.2 → Axis1.2 等
+  colnames(df) <- gsub("Axis\\.", paste0("Axis", label, "."), colnames(df))
+  
+  return(df)
+}
+
+# 循环处理，加上标签
+ps_list <- list(ps1 = ps1, ps2 = ps2, ps3 = ps3, ps4 = ps4)
+
+beta_fun_list <- mapply(get_beta_fun, ps_list, label = 1:4, SIMPLIFY = FALSE)
+
+
+mod <- rdacca.hp(lihua_rda,beta_fun_list,method = "RDA",var.part = T,type = "R2")
+
+
+data <- mod$Hier.part %>%
+  as.data.frame() %>%
+  select(Individual) %>%
+  arrange(desc(Individual)) %>%  
+  mutate(type = rownames(.),
+         type=factor(type,levels=type))#在arrange那里根据大小确定了顺序，然后再mutate就根据现在的顺序定量了因子
+
+p_Indi <- ggplot(data, aes(x = type, y = Individual,fill=type)) +
+  geom_bar(stat = "identity") +
+  theme_test()+
+  scale_fill_manual(values = c("ps1" = "#E0E0E0", 
+                               "ps2"      = "#505050",
+                               "ps3" = "#E0E0E0", 
+                               "ps4"      = "#505050"))+
+  labs( y = "Individual effect") +
+  theme( axis.title.x =element_blank(),
+    axis.title.y = element_text(size = 12, face = "bold"),       # 美化纵轴标题
+    axis.text.x = element_text(size = 10,face = "bold",color = "black"),  # 横轴文本大小
+    axis.text.y = element_text(size = 10,face = "bold",color = "black"),
+    legend.position = "none"
+   ) ;p_Indi
+
+p_compo_1+p_Indi
+ggsave("p_rda.pdf",width = 8,height = 4);rstudioapi::viewer("p_rda.pdf")
+
+
+```
+
+
+```{r 单个网络理化}
+
+net_lihu <- openxlsx::read.xlsx("singlenetwork.xlsx")
+
+net_lihu <- net_lihu%>%
+  pivot_longer(cols = c("CK", "aB"), names_to = "condition", values_to = "value") %>%
+  mutate(line_y = value * 1.2)
+
+ggplot(net_lihu, aes(x = condition, y = value, fill = condition)) +
+  geom_col() +
+  geom_line(aes(y = line_y, group = interaction(group, index)), 
+            color = "black", 
+            linewidth = 0.6) +
+  facet_grid2(group ~ index, scales = "free", independent = TRUE) +
+  scale_y_continuous(expand = expansion(c(0, 0.15))) +
+  theme_test() +
+  theme(
+    axis.title.x = element_blank(),  # 去掉x轴标题
+    axis.title.y = element_blank(),  # 去掉y轴标题
+    axis.text.x = element_text(size = 12, face = "bold", color = "black"),
+    axis.text.y = element_text(size = 10, face = "bold", color = "black"),
+    strip.text = element_blank(),    # 去掉分面标题
+    legend.position = "none"         # 如果你想要保留图例，删除此行
+  )
+ggsave("net_lihua.pdf",width = 4,height = 5);rstudioapi::viewer("net_lihua.pdf")
+#也可以设置y_max，通过设置geom_blank来调整
+{net_lihu <- net_lihu %>%
+  group_by(group, index) %>%
+  mutate(y_max = max(value) * 1.25) 
+
+ggplot(net_lihu, aes(x = condition, y = value, fill = condition)) +
+  geom_col() +
+  geom_blank(aes(y = y_max)) +  # 撑高 y 轴
+  facet_grid2(group ~ index, scales = "free_y", independent = "y") +
+  theme_minimal()
+}
+
+
+
+```
+
+```{r COG}
+cog <- openxlsx::read.xlsx("COg.xlsx")
+
+ggplot(cog, aes(x = categories.function, y = ORF.number, fill = group)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.8) +  
+  theme_test() +
+  theme(
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+ggsave("p_COG.pdf",width = 10,height = 6);rstudioapi::viewer("p_COG.pdf")
+
+```
+
+
+
+
+```{r 分类功能树图1}
+##
+#---读取、清洗数据
+
+classification_tree<-openxlsx::read.xlsx("isolate_function.xlsx")
+rownames(classification_tree)<-classification_tree$Feature
+classification_tree<-classification_tree %>% select(c("Kingdom","Phylum","Class","Order","Family","Genus","Species"))
+classification_tree[is.na(classification_tree)]<-"unclassified"
+
+df_tree<-taxa2dist(classification_tree, varstep=F,) %>% hclust() %>% as.phylo %>% phy_tree##无根树,要确保输入信息是分类信息，先不要把其他信息放上去，不然树的分支分类会出错
+
+
+classification_tree<-openxlsx::read.xlsx("isolate_function.xlsx") 
+classification_tree$Species[is.na(classification_tree$Species)] <- "unclassified"
+classification_tree[is.na(classification_tree)]<-0
+
+
+
+
+
+library("MicrobiotaProcess")
+library("ggtree")
+library("ggtreeExtra")
+library('dplyr')
+library(phyloseq)
+library(ape)
+library(vegan)
+
+#tree_data<-convert_to_treedata(classification_tree)##也可以建树
+
+df_tree<-df_tree %>%
+  left_join(classification_tree,by = c("label"="Feature.ID"))
+
+library(ggrepel)
+tmp_label<- df_tree %>% filter(isTip==T)
+tmp_label<-tmp_label@extraInfo  %>% group_by(Phylum) %>% summarise(node=round(custom_median(node)))##select
+
+tmp_node<-df_tree %>% select(node,Phylum1=Phylum) %>% data.frame() %>% filter(.,complete.cases(.)) ;tmp_node<-rbind(c(length(df_tree@phylo$tip.label)+1,NA),tmp_node)
+
+phylum_colors <- c("p__Actinobacteriota"="#709AE1","p__Bacteroidota"="#8A9197","p__Firmicutes_D"= "#D2AF81","p__Proteobacteria"="#D5E4A2")
+
+p_tree <- ggtree(df_tree,mapping = aes(), layout="fan", open.angle = 0,size=0.075,ladderize = F,color="black",alpha=0.75,branch.length="none") +
+  geom_highlight(tmp_node, mapping=aes(node=node,fill=Phylum1), to.bottom=T,align ="both",alpha =1,extend=0)+
+  scale_fill_manual(values=phylum_colors,na.value=NA)+
+  guides(fill=guide_legend(override.aes=list(size = 2.5,ncol=2,keyheight=0.75),title="Phylum")) +
+  ggnewscale::new_scale_fill()+
+  geom_fruit(mapping = aes(y=label,x= 1,fill=group1, width=4),geom = geom_tile,#width可以调外面条形图的宽度
+             offset = 0,pwidth=0.05)+#offset调外面条形图离上一个图的距离
+  scale_fill_manual(values=c("Me"="#E0E0E0","Th"="#B0B0B0","Co"="#808080","Ma"="#505050"),na.value="white")+
+  ggnewscale::new_scale_fill()+
+  
+  geom_fruit(
+  mapping = aes(y = label, x = "protein", fill = protein),  # x 给个常量标签，形成一列
+  geom = geom_tile,
+  width = 2.5,        # 单块在 y 方向的厚度（每条“瓷砖”有多厚）
+  pwidth = 0.06,      # 整个这一圈的横向宽度（越小越窄）
+  offset = 0.05,      # 与前一圈的间距
+  axis.params = list(axis="x", text.size=2)  # 显示 "protein" 这个列名
+) +
+scale_fill_gradientn(colours = c("#C6DBEF","#6BAED6","#2171B5"),
+                     na.value = "grey",
+                     name = "Protein");p_tree
+
+  p_tree1 <-  p_tree +
+  ggnewscale::new_scale_fill() +#至关重要
+  geom_fruit(
+  mapping = aes(y = label, x = "pectin", fill = pectin),  # x 给个常量标签，形成一列
+  geom = geom_tile,
+  width = 2.5,        # 单块在 y 方向的厚度（每条“瓷砖”有多厚）
+  pwidth = 0.06,      # 整个这一圈的横向宽度（越小越窄）
+  offset = 0.03,      # 与前一圈的间距
+  axis.params = list(axis="x", text.size=2)  # 显示 "protein" 这个列名
+) +
+scale_fill_gradientn(colours = c("#C6DBEF","#6BAED6","#2171B5"),
+                     na.value = "grey",
+                     name = "pectin");p_tree1
+
+    
+  p_tree2 <- p_tree1+geom_fruit(
+  mapping = aes(y = label, x = "cellulose", fill = cellulose),  # x 给个常量标签，形成一列
+  geom = geom_tile,
+  width = 2.5,        # 单块在 y 方向的厚度（每条“瓷砖”有多厚）
+  pwidth = 0.06,      # 整个这一圈的横向宽度（越小越窄）
+  offset = 0.03,      # 与前一圈的间距
+  axis.params = list(axis="x", text.size=2)  # 显示 "protein" 这个列名
+) +
+scale_fill_gradientn(colours = c("#C6DBEF","#6BAED6","#2171B5"),
+                     na.value = "grey",
+                     name = "Protein")
+
+    
+  p_tree3 <- p_tree2+geom_fruit(
+  mapping = aes(y = label, x = "starch", fill = starch),  # x 给个常量标签，形成一列
+  geom = geom_tile,
+  width = 2.5,        # 单块在 y 方向的厚度（每条“瓷砖”有多厚）
+  pwidth = 0.06,      # 整个这一圈的横向宽度（越小越窄）
+  offset = 0.03,      # 与前一圈的间距
+  axis.params = list(axis="x", text.size=2)  # 显示 "protein" 这个列名
+) +
+scale_fill_gradientn(colours = c("#C6DBEF","#6BAED6","#2171B5"),
+                     na.value = "grey",
+                     name = "Protein");p_tree3
+
+
+
+
+ggsave("p_isolate_compo.pdf",width = 14,height = 14);rstudioapi::viewer("p_isolate_compo.pdf")
+
+#---genus的圈图
+tmp_node<-df_tree %>% select(node,Genus1=Genus) %>% data.frame() %>% filter(.,complete.cases(.)) ;tmp_node<-rbind(c(length(df_tree@phylo$tip.label)+1,NA),tmp_node)
+
+phylum_colors <- c("p__Actinobacteriota"="#709AE1","p__Bacteroidota"="#8A9197","p__Firmicutes_D"= "#D2AF81","p__Proteobacteria"="#D5E4A2")
+
+p_tree_g <- ggtree(df_tree,mapping = aes(), layout="fan", open.angle = 0,size=0.075,ladderize = F,color="black",alpha=0.75,branch.length="none") +
+  geom_highlight(tmp_node, mapping=aes(node=node,fill=Genus1), to.bottom=T,align ="both",alpha =1,extend=0)+
+  scale_fill_ucscgb()+
+  guides(fill=guide_legend(override.aes=list(size = 2.5,ncol=2,keyheight=0.75),title="Phylum")) +
+  ggnewscale::new_scale_fill()+
+  geom_fruit(mapping = aes(y=label,x= 1,fill=group1, width=4),geom = geom_tile,#width可以调外面条形图的宽度
+             offset = 0,pwidth=0.05)+#offset调外面条形图离上一个图的距离
+  scale_fill_manual(values=c("Me"="#E0E0E0","Th"="#B0B0B0","Co"="#808080","Ma"="#505050"),na.value="white");p_tree_g
+
+ggsave("p_isolate_compo_genus.pdf",width = 14,height = 14);rstudioapi::viewer("p_isolate_compo_genus.pdf")
+#---genus的柱状图
+# 统计不同 group1 下的 Genus 数量
+df_summary <- classification_tree %>%
+  group_by(group1, Genus) %>%
+  summarise(count = n(), .groups = "drop") %>%
+  group_by(group1) %>%
+  mutate(prop = count / sum(count))  # 计算相对丰度（比例）
+
+
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
+```
+
+```{r   理化和EPS多糖及蛋白质的相关性}
+# 加载必要的包
+library(tidyverse)
+library(ggpubr)
+library(corrplot)
+
+# 1. 创建数据框
+# 第一个数据框：理化指标
+df_a <- data.frame(
+  Sample = c("adW1", "adW2", "adW3", "adW4", "adW5", "adW6", 
+             "adB1", "adB2", "adB3", "adB4", "adB5", "adB6"),
+  NH4N = c(22.11462, 21.91735, 20.96089, 20.7163, 21.47905, 21.06079,
+           22.72374, 23.38679, 24.42059, 26.89656, 20.90382, 26.33083),
+  NO3N = c(2.6785, 2.593877, 3.34515, 2.707226, 2.71576, 2.73876,
+           4.029267, 3.064758, 3.31846, 3.786673, 3.451918, 4.117004),
+  Cellulose = c(32.19453, 31.70536, 32.50151, 30.34442, 32.42594, 33.94386,
+                30.14326, 29.67512, 27.96965, 29.63994, 28.7663, 29.57578)
+)
+
+# 第二个数据框：蛋白质和多糖
+df_b <- data.frame(
+  Sample = c("adW1", "adW2", "adW3", "adW4", "adW5", "adW6", 
+             "adB1", "adB2", "adB3", "adB4", "adB5", "adB6"),
+  Protein = c(2.122816, 1.97965, 1.788763, 1.072934, 1.97965, 1.884206,
+              2.7432, 2.934088, 3.363584, 4.556631, 2.456869, 3.602194),
+  Carbohydrate = c(4.39, 5.473333, 4.14, 3.806667, 4.473333, 4.006667,
+                   6.64, 6.306667, 7.44, 6.473333, 7.306667, 7.006667)
+)
+
+# 2. 合并数据框
+df_combined <- df_a %>%
+  left_join(df_b, by = "Sample")
+
+# 查看合并后的数据
+print(df_combined)
+
+# 3. 计算相关系数矩阵
+cor_matrix <- df_combined %>%
+  select(-Sample) %>%
+  cor(use = "complete.obs", method = "pearson")
+
+print("相关系数矩阵:")
+print(cor_matrix)
+
+# 可视化相关系数矩阵
+corrplot(cor_matrix, 
+         method = "color",
+         type = "upper",
+         tl.col = "black",
+         tl.srt = 45,
+         addCoef.col = "black",
+         number.cex = 0.8)
+
+
+# 4. 创建散点图矩阵（蛋白和多糖 vs 三个理化指标）
+# 提取需要绘制的变量
+plot_vars <- c("NH4N", "NO3N", "Cellulose")
+
+# 创建蛋白质与理化指标的散点图
+protein_plots <- list()
+for (var in plot_vars) {
+  p <- ggplot(df_combined, aes_string(x = "Protein", y =var )) +
+    geom_point(size = 3, color = "black") +
+    geom_smooth(method = "lm", se = TRUE, color = "black", fill = "gray80", alpha = 0.3) +
+    stat_cor(method = "pearson", label.x.npc = "center", label.y.npc = "top", 
+             size = 4.5) +
+    labs(x = "Protein", y =var , 
+         title = paste("Protein vs", var)) +
+    theme_test() +
+    theme(plot.title = element_text(hjust = 0.5, size = 12))
+  
+  protein_plots[[var]] <- p
+}
+
+# 创建多糖与理化指标的散点图
+carb_plots <- list()
+for (var in plot_vars) {
+  p <- ggplot(df_combined, aes_string(x = "Carbohydrate", y =var )) +
+    geom_point(size = 3, color = "black") +
+    geom_smooth(method = "lm", se = TRUE, color = "black", fill = "gray80", alpha = 0.3) +
+    stat_cor(method = "pearson", label.x.npc = "center", label.y.npc = "top", 
+             size = 4.5) +
+    labs(x ="Carbohydrate" , y = var, 
+         title = paste("Carbohydrate vs", var)) +
+    theme_test() +
+    theme(plot.title = element_text(hjust = 0.5, size = 12))
+  
+  carb_plots[[var]] <- p
+}
+
+# 5. 使用ggarrange排列所有图形
+library(ggpubr)
+
+# 蛋白质相关的3个图
+protein_grid <- ggarrange(plotlist = protein_plots, 
+                          ncol = 3, nrow = 1,
+                          labels = "auto")
+print(protein_grid)
+
+# 多糖相关的3个图
+carb_grid <- ggarrange(plotlist = carb_plots, 
+                       ncol = 3, nrow = 1,
+                       labels = c("D", "E", "F"))
+print(carb_grid)
+
+
+
+protein_grid/carb_grid
+
+
+ggsave("p_eps_lihua.pdf",width = 12,height = 8);rstudioapi::viewer("p_eps_lihua.pdf")
+
+
+
+```
+
+
+
+```
+
+
+
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+plot(pressure)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
